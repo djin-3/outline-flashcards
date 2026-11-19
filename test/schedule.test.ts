@@ -35,7 +35,7 @@ describe("review", () => {
 });
 
 describe("buildQueue", () => {
-	const cards = parseCards("n.md", ["- a :: 1", "- b :: 2", "- c :: 3", "- d :: 4"].join("\n"));
+	const cards = parseCards("n.md", ["- a ;; 1", "- b ;; 2", "- c ;; 3", "- d ;; 4"].join("\n"));
 	const [a, b, c] = cards;
 
 	it("returns due cards oldest first and caps new cards", () => {
@@ -60,5 +60,14 @@ describe("parseData", () => {
 		});
 		expect(d.settings.newPerDay).toBe(5);
 		expect(Object.keys(d.states)).toEqual(["n.md#x"]);
+		expect(d.settings).toMatchObject({ marker: ";;", tags: [], excludedFolders: [] });
+	});
+
+	it("reads 0.1.0 data and keeps marker/filter settings", () => {
+		const old = parseData({ settings: { newPerDay: 7 }, states: {}, newToday: { day: "2026-11-19", count: 2 } });
+		expect(old.settings).toEqual({ newPerDay: 7, marker: ";;", tags: [], excludedFolders: [] });
+		const d = parseData({ settings: { marker: "::", tags: ["#Cards"], excludedFolders: ["/Archive/"] } });
+		expect(d.settings).toMatchObject({ marker: "::", tags: ["cards"], excludedFolders: ["Archive"] });
+		expect(parseData({ settings: { marker: "a b" } }).settings.marker).toBe(";;");
 	});
 });

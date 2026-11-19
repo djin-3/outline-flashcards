@@ -9,8 +9,10 @@ import {
 	Setting,
 	TFile,
 	debounce,
+	getAllTags,
 } from "obsidian";
-import { DEFAULT_SETTINGS, PluginData, parseData } from "./data";
+import { DEFAULT_SETTINGS, PluginData, isValidMarker, parseData } from "./data";
+import { hasWantedTag, isExcluded, parseFolderList, parseTagList } from "./filter";
 import { Card, CardId, parseCards, pathOfId } from "./parser";
 import { GRADES, Grade, Queue, buildQueue, dayKey, previewLabel, review } from "./schedule";
 
@@ -24,6 +26,7 @@ const GRADE_LABELS: Record<Grade, string> = {
 export default class OutlineFlashcards extends Plugin {
 	data: PluginData = parseData(null);
 	private badge: HTMLElement | null = null;
+	readonly requestBadgeRefresh = debounce(() => void this.refreshBadge(), 1000, true);
 
 	async onload() {
 		this.data = parseData(await this.loadData());
@@ -35,7 +38,7 @@ export default class OutlineFlashcards extends Plugin {
 
 		this.addCommand({
 			id: "review-all",
-			name: "復習を始める",
+			name: "全ノートを復習",
 			callback: () => void this.startReview(null),
 		});
 		this.addCommand({
@@ -50,22 +53,40 @@ export default class OutlineFlashcards extends Plugin {
 		});
 		this.addSettingTab(new SettingsTab(this.app, this));
 
-		const refresh = debounce(() => void this.refreshBadge(), 2000, true);
+		const refresh = this.requestBadgeRefresh;
 		this.registerEvent(this.app.vault.on("modify", refresh));
+		// Tags come from the metadata cache, which updates after "modify".
+		this.registerEvent(this.app.metadataCache.on("changed", refresh));
+		this.registerEvent(this.app.metadataCache.on("resolved", refresh));
 		this.registerEvent(this.app.vault.on("rename", (file, oldPath) => void this.moveStates(file.path, oldPath)));
 		this.registerInterval(window.setInterval(refresh, 10 * 60_000));
 		this.app.workspace.onLayoutReady(() => void this.refreshBadge());
 	}
 
-	/** Reads cards from the given note, or every markdown note. Read-only (cachedRead). */
+	/** Notes "review all" looks at: tag filter and excluded folders applied. */
+	private filteredNotes(): TFile[] {
+		const filter = this.data.settings;
+		return this.app.vault.getMarkdownFiles().filter((f) => {
+			if (isExcluded(f.path, filter)) return false;
+			if (filter.tags.length === 0) return true;
+			const cache = this.app.metadataCache.getFileCache(f);
+			return hasWantedTag((cache && getAllTags(cache)) ?? [], filter);
+		});
+	}
+
+	/**
+	 * Reads cards from the given note (no filters), or from every note that
+	 * passes the filters. Read-only (cachedRead).
+	 */
 	async collectCards(file: TFile | null): Promise<Card[]> {
-		const files = file ? [file] : this.app.vault.getMarkdownFiles();
+		const files = file ? [file] : this.filteredNotes();
+		const { marker } = this.data.settings;
 		const cards: Card[] = [];
 		let failed = 0;
 		for (const f of files) {
 			try {
 				const text = await this.app.vault.cachedRead(f);
-				if (text.includes("::")) cards.push(...parseCards(f.path, text));
+				if (text.includes(marker)) cards.push(...parseCards(f.path, text, marker));
 			} catch (error) {
 				failed++;
 				console.error(`Outline Flashcards: failed to read ${f.path}`, error);
@@ -133,7 +154,7 @@ export default class OutlineFlashcards extends Plugin {
 		this.badge.setText(total > 0 ? String(total) : "");
 		this.badge.parentElement?.setAttribute(
 			"aria-label",
-			`Outline Flashcards: 復習を始める（期限 ${due.length} / 新規 ${fresh.length}）`,
+			`Outline Flashcards: 全ノートを復習（期限 ${due.length} / 新規 ${fresh.length}）`,
 		);
 	}
 }
@@ -232,18 +253,48 @@ class SettingsTab extends PluginSettingTab {
 
 	display() {
 		const { containerEl } = this;
+		const settings = this.plugin.data.settings;
+		const update = async (change: () => void) => {
+			change();
+			await this.plugin.save();
+			this.plugin.requestBadgeRefresh();
+		};
 		containerEl.empty();
+		new Setting(containerEl)
+			.setName("カード記号")
+			.setDesc(`問題と答えを区切る記号。空白は使えない。既定 ${DEFAULT_SETTINGS.marker}。`)
+			.addText((text) =>
+				text.setValue(settings.marker).onChange((value) => {
+					const marker = value.trim();
+					if (isValidMarker(marker)) void update(() => (settings.marker = marker));
+				}),
+			);
 		new Setting(containerEl)
 			.setName("1日の新規カード上限")
 			.setDesc(`1日に初めて出すカードの枚数。既定 ${DEFAULT_SETTINGS.newPerDay}。`)
 			.addText((text) =>
-				text.setValue(String(this.plugin.data.settings.newPerDay)).onChange(async (value) => {
+				text.setValue(String(settings.newPerDay)).onChange((value) => {
 					const n = Number(value);
-					if (!Number.isInteger(n) || n < 0) return;
-					this.plugin.data.settings.newPerDay = n;
-					await this.plugin.save();
-					void this.plugin.refreshBadge();
+					if (Number.isInteger(n) && n >= 0) void update(() => (settings.newPerDay = n));
 				}),
+			);
+		new Setting(containerEl)
+			.setName("対象タグ")
+			.setDesc("カンマ区切り。# はあってもなくてもよい。#flashcards は #flashcards/english にも一致。空なら全ノート。「このノートのカードを復習」には効かない。")
+			.addText((text) =>
+				text
+					.setPlaceholder("flashcards, 英単語")
+					.setValue(settings.tags.join(", "))
+					.onChange((value) => void update(() => (settings.tags = parseTagList(value)))),
+			);
+		new Setting(containerEl)
+			.setName("除外フォルダ")
+			.setDesc("1行に1つ。そのフォルダ配下はすべて除外。「このノートのカードを復習」には効かない。")
+			.addTextArea((text) =>
+				text
+					.setPlaceholder("Templates\nArchive/old")
+					.setValue(settings.excludedFolders.join("\n"))
+					.onChange((value) => void update(() => (settings.excludedFolders = parseFolderList(value)))),
 			);
 	}
 }

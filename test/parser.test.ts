@@ -5,16 +5,16 @@ const qa = (src: string) => parseCards("note.md", src).map((c) => [c.question, c
 
 describe("parseCards", () => {
 	it("uses the right side as the answer", () => {
-		expect(qa("- 首都は？ :: 東京")).toEqual([["首都は？", "東京"]]);
+		expect(qa("- 首都は？ ;; 東京")).toEqual([["首都は？", "東京"]]);
 	});
 
 	it("uses the child subtree when the right side is empty", () => {
-		const src = ["- 三原色 ::", "  - 赤", "  - 緑", "    - 補足", "  - 青", "- 次の項目"].join("\n");
+		const src = ["- 三原色 ;;", "  - 赤", "  - 緑", "    - 補足", "  - 青", "- 次の項目"].join("\n");
 		expect(qa(src)).toEqual([["三原色", "- 赤\n- 緑\n  - 補足\n- 青"]]);
 	});
 
 	it("chains nested cards and strips markers from the parent answer", () => {
-		const src = ["- 問題 ::", "\t- 答え", "\t- 答え2 ::", "\t\t- 答え2の答え"].join("\n");
+		const src = ["- 問題 ;;", "\t- 答え", "\t- 答え2 ;;", "\t\t- 答え2の答え"].join("\n");
 		expect(qa(src)).toEqual([
 			["問題", "- 答え\n- 答え2\n\t- 答え2の答え"],
 			["答え2", "- 答え2の答え"],
@@ -22,7 +22,7 @@ describe("parseCards", () => {
 	});
 
 	it("shows inline child cards as 'Q → A' inside the parent answer", () => {
-		const src = ["- 親 ::", "  - 子 :: 孫"].join("\n");
+		const src = ["- 親 ;;", "  - 子 ;; 孫"].join("\n");
 		expect(qa(src)).toEqual([
 			["親", "- 子 → 孫"],
 			["子", "孫"],
@@ -30,7 +30,7 @@ describe("parseCards", () => {
 	});
 
 	it("accepts *, +, numbered lists and space or tab indents", () => {
-		const src = ["* A ::", "    1. a1", "    2) a2", "+ B :: b", "1. C ::", "\t+ c"].join("\n");
+		const src = ["* A ;;", "    1. a1", "    2) a2", "+ B ;; b", "1. C ;;", "\t+ c"].join("\n");
 		expect(qa(src)).toEqual([
 			["A", "1. a1\n2) a2"],
 			["B", "b"],
@@ -38,45 +38,46 @@ describe("parseCards", () => {
 		]);
 	});
 
-	it("ignores code blocks, frontmatter, std::vector and inline code", () => {
+	it("ignores code blocks, frontmatter, word;;word and inline code", () => {
 		const src = [
 			"---",
 			"tags: [a]",
-			"- yaml :: no",
+			"- yaml ;; no",
 			"---",
 			"```",
-			"- in code :: no",
+			"- in code ;; no",
 			"```",
-			"- C++ の std::vector とは",
-			"- `a :: b` は記法",
-			"- 本物 :: yes",
+			"- foo;;bar は記号ではない",
+			"- 三連 ;;; も記号ではない",
+			"- `a ;; b` は記法",
+			"- 本物 ;; yes",
 		].join("\n");
 		expect(qa(src)).toEqual([["本物", "yes"]]);
 	});
 
 	it("skips an empty-answer item that has no children", () => {
-		expect(qa("- 孤立 ::\n- 別")).toEqual([]);
+		expect(qa("- 孤立 ;;\n- 別")).toEqual([]);
 	});
 
 	it("keeps code blocks nested inside an answer", () => {
-		const src = ["- コード例 ::", "  ```js", "  - not an item :: x", "  ```", "  - 説明"].join("\n");
-		expect(qa(src)).toEqual([["コード例", "```js\n- not an item :: x\n```\n- 説明"]]);
+		const src = ["- コード例 ;;", "  ```js", "  - not an item ;; x", "  ```", "  - 説明"].join("\n");
+		expect(qa(src)).toEqual([["コード例", "```js\n- not an item ;; x\n```\n- 説明"]]);
 	});
 
 	it("handles a deep KJ/kozane style outline", () => {
 		const src = [
-			"- 学習が続かない理由 ::",
-			"  - 動機 ::",
+			"- 学習が続かない理由 ;;",
+			"  - 動機 ;;",
 			"    - 目的が曖昧",
-			"    - 成果が見えない ::",
+			"    - 成果が見えない ;;",
 			"      - 記録を残していない",
 			"      - 比較対象がない",
-			"  - 環境 ::",
-			"    - 時間 :: 通勤が長い",
+			"  - 環境 ;;",
+			"    - 時間 ;; 通勤が長い",
 			"    - 場所",
 			"",
 			"    - 道具が散らかっている",
-			"- 対策 :: 小さく始める",
+			"- 対策 ;; 小さく始める",
 		].join("\n");
 		const cards = qa(src);
 		expect(cards.map((c) => c[0])).toEqual(["学習が続かない理由", "動機", "成果が見えない", "環境", "時間", "対策"]);
@@ -99,9 +100,50 @@ describe("parseCards", () => {
 	});
 
 	it("gives stable ids from path + normalized question", () => {
-		const [a] = parseCards("x.md", "- 問題  です ::  A");
+		const [a] = parseCards("x.md", "- 問題  です ;;  A");
 		expect(a?.id).toBe(cardId("x.md", "問題 です"));
 		expect(a?.id).not.toBe(cardId("y.md", "問題 です"));
-		expect(parseCards("x.md", "- Q :: 1\n- Q :: 2")).toHaveLength(1);
+		expect(parseCards("x.md", "- Q ;; 1\n- Q ;; 2")).toHaveLength(1);
+	});
+
+	it("ignores markers inside %% comments, inline or multi-line", () => {
+		const src = [
+			"- %%コメント;;こめんと%%",
+			"- 表 %%メモ;;メモ%% ;; 裏",
+			"%%",
+			"- 隠し ;; 答え",
+			"- 複数行の中 ;;",
+			"  - 子",
+			"%%",
+			"- 外 ;; 有効 %%ここは;;消える%%",
+			"- `%%` はコードなので ;; コメントではない",
+		].join("\n");
+		expect(qa(src)).toEqual([
+			["表", "裏"],
+			["外", "有効"],
+			["`%%` はコードなので", "コメントではない"],
+		]);
+	});
+
+	it("drops comments from a subtree answer", () => {
+		const src = ["- 親 ;;", "  - 見える %%見えない%%", "  %%", "  - 隠し ;; x", "  %%", "  - 最後"].join("\n");
+		expect(qa(src)).toEqual([["親", "- 見える \n- 最後"]]);
+	});
+
+	it("follows a configured marker, escaped as plain text", () => {
+		const src = ["- Q1 :: A1", "- Q2 ;; A2", "- Q3 ?? A3", "- std::vector", "- a.b x.y"].join("\n");
+		const with_ = (marker: string) => parseCards("n.md", src, marker).map((c) => c.question);
+		expect(with_("::")).toEqual(["Q1"]);
+		expect(with_(";;")).toEqual(["Q2"]);
+		expect(with_("??")).toEqual(["Q3"]);
+		// "." is not a regex wildcard: "a.b" is word.word, "x.y" too, so nothing here.
+		expect(with_(".")).toEqual([]);
+		expect(parseCards("n.md", "- 問題 . 答え", ".").map((c) => c.answer)).toEqual(["答え"]);
+	});
+
+	it("keeps card ids when only the marker changes", () => {
+		const before = parseCards("n.md", "- 問題 :: 答え\n- 親 ::\n  - 子", "::").map((c) => c.id);
+		const after = parseCards("n.md", "- 問題 ;; 答え\n- 親 ;;\n  - 子", ";;").map((c) => c.id);
+		expect(after).toEqual(before);
 	});
 });

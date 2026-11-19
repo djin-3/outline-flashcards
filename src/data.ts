@@ -1,8 +1,9 @@
 // Plugin data shape and its parse from data.json (the only boundary for saved state).
-import type { CardId } from "./parser";
+import { parseFolderList, parseTagList, type NoteFilter } from "./filter";
+import { DEFAULT_MARKER, type CardId } from "./parser";
 import type { ReviewState } from "./schedule";
 
-export type Settings = { newPerDay: number };
+export type Settings = NoteFilter & { newPerDay: number; marker: string };
 
 export type PluginData = {
 	settings: Settings;
@@ -11,7 +12,12 @@ export type PluginData = {
 	newToday: { day: string; count: number };
 };
 
-export const DEFAULT_SETTINGS: Settings = { newPerDay: 20 };
+export const DEFAULT_SETTINGS: Settings = { newPerDay: 20, marker: DEFAULT_MARKER, tags: [], excludedFolders: [] };
+
+/** A marker is any non-empty text without whitespace. */
+export function isValidMarker(text: string): boolean {
+	return text !== "" && !/\s/.test(text);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -19,6 +25,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function num(value: unknown): number | null {
 	return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function strings(value: unknown): string[] {
+	return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 }
 
 function parseState(value: unknown): ReviewState | null {
@@ -47,7 +57,12 @@ export function parseData(raw: unknown): PluginData {
 	}
 	const newToday = isRecord(data.newToday) ? data.newToday : {};
 	return {
-		settings: { newPerDay: newPerDay !== null && newPerDay >= 0 ? Math.floor(newPerDay) : DEFAULT_SETTINGS.newPerDay },
+		settings: {
+			newPerDay: newPerDay !== null && newPerDay >= 0 ? Math.floor(newPerDay) : DEFAULT_SETTINGS.newPerDay,
+			marker: typeof settings.marker === "string" && isValidMarker(settings.marker) ? settings.marker : DEFAULT_MARKER,
+			tags: parseTagList(strings(settings.tags).join(",")),
+			excludedFolders: parseFolderList(strings(settings.excludedFolders).join("\n")),
+		},
 		states,
 		newToday: {
 			day: typeof newToday.day === "string" ? newToday.day : "",

@@ -15,6 +15,8 @@ type Line =
 	| { kind: "item"; indent: number; text: string; raw: string }
 	| { kind: "text"; indent: number; raw: string }
 	| { kind: "blank"; raw: string }
+	/** Only a `%%comment%%`: like blank, but not shown in answers. */
+	| { kind: "hidden"; raw: string }
 	| { kind: "code"; indent: number; raw: string };
 
 const TAB_WIDTH = 4;
@@ -31,6 +33,43 @@ function indentOf(raw: string): number {
 	return col;
 }
 
+export const DEFAULT_MARKER = ";;";
+
+/**
+ * Removes Obsidian `%%comments%%` from one line. `inComment` carries an open
+ * multi-line comment across lines. `%%` inside inline code is not a comment.
+ */
+function stripComments(raw: string, inComment: boolean): { visible: string; inComment: boolean } {
+	let visible = "";
+	let i = 0;
+	while (i < raw.length) {
+		if (inComment) {
+			const close = raw.indexOf("%%", i);
+			if (close < 0) return { visible, inComment };
+			i = close + 2;
+			inComment = false;
+			continue;
+		}
+		if (raw[i] === "`") {
+			const run = /^`+/.exec(raw.slice(i))?.[0] ?? "`";
+			const close = raw.indexOf(run, i + run.length);
+			if (close >= 0) {
+				visible += raw.slice(i, close + run.length);
+				i = close + run.length;
+				continue;
+			}
+		}
+		if (raw.startsWith("%%", i)) {
+			inComment = true;
+			i += 2;
+			continue;
+		}
+		visible += raw[i];
+		i++;
+	}
+	return { visible, inComment };
+}
+
 function classify(source: string): Line[] {
 	const lines = source.split(/\r?\n/);
 	let start = 0;
@@ -41,20 +80,24 @@ function classify(source: string): Line[] {
 	}
 	const out: Line[] = lines.slice(0, start).map((raw) => ({ kind: "blank", raw }));
 	let fence: string | null = null;
-	for (const raw of lines.slice(start)) {
-		const fenceMatch = FENCE.exec(raw);
+	let inComment = false;
+	for (const source of lines.slice(start)) {
+		const fenceMatch = FENCE.exec(source);
 		if (fence !== null) {
-			out.push({ kind: "code", indent: indentOf(raw), raw });
+			out.push({ kind: "code", indent: indentOf(source), raw: source });
 			if (fenceMatch?.[1] === fence) fence = null;
 			continue;
 		}
-		if (fenceMatch?.[1] !== undefined) {
+		if (!inComment && fenceMatch?.[1] !== undefined) {
 			fence = fenceMatch[1];
-			out.push({ kind: "code", indent: indentOf(raw), raw });
+			out.push({ kind: "code", indent: indentOf(source), raw: source });
 			continue;
 		}
+		const stripped = stripComments(source, inComment);
+		inComment = stripped.inComment;
+		const raw = stripped.visible;
 		if (raw.trim() === "") {
-			out.push({ kind: "blank", raw });
+			out.push({ kind: source.trim() === "" ? "blank" : "hidden", raw });
 			continue;
 		}
 		const item = ITEM.exec(raw);
@@ -64,52 +107,66 @@ function classify(source: string): Line[] {
 	return out;
 }
 
+const ASCII_WORD = /[A-Za-z0-9_]/;
+
+function escapeRegExp(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Replaces inline code spans with spaces so their contents are never markers. */
+function maskInlineCode(text: string): string {
+	return text.replace(/(`+)[^`]*?\1/g, (m) => " ".repeat(m.length));
+}
+
 /**
- * Finds the `::` marker outside inline code. `std::vector` style
- * (ASCII word chars on both sides) and `:::` are not markers.
+ * Finds the marker outside inline code. A marker between ASCII word chars
+ * (`std::vector`, `a;;b`) or directly repeated (`:::`, `;;;`) is not a marker.
  */
-function markerIndex(text: string): number {
-	let inCode = false;
-	for (let i = 0; i < text.length - 1; i++) {
-		const ch = text[i];
-		if (ch === "`") inCode = !inCode;
-		if (inCode || ch !== ":" || text[i + 1] !== ":") continue;
-		const before = text[i - 1] ?? "";
-		const after = text[i + 2] ?? "";
-		if (before === ":" || after === ":") continue;
-		if (/\w/.test(before) && /\w/.test(after)) continue;
-		return i;
+function markerIndex(text: string, marker: string): number {
+	const masked = maskInlineCode(text);
+	const first = marker[0] ?? "";
+	const last = marker[marker.length - 1] ?? "";
+	for (const m of masked.matchAll(new RegExp(escapeRegExp(marker), "g"))) {
+		const at = m.index;
+		const before = masked[at - 1] ?? "";
+		const after = masked[at + marker.length] ?? "";
+		if (before === last || after === first) continue;
+		if (ASCII_WORD.test(before) && ASCII_WORD.test(after)) continue;
+		return at;
 	}
 	return -1;
 }
 
 type Split = { question: string; inline: string };
 
-function splitCard(text: string): Split | null {
-	const at = markerIndex(text);
+function splitCard(text: string, marker: string): Split | null {
+	const at = markerIndex(text, marker);
 	if (at < 0) return null;
 	const question = text.slice(0, at).trim();
 	if (question === "") return null;
-	return { question, inline: text.slice(at + 2).trim() };
+	return { question, inline: text.slice(at + marker.length).trim() };
 }
 
 /** Item text as shown inside a parent's answer: the marker is removed. */
-function displayItem(raw: string): string {
+function displayItem(raw: string, marker: string): string {
 	const m = ITEM.exec(raw);
 	const text = m?.[2];
 	if (text === undefined) return raw;
-	const split = splitCard(text);
+	const split = splitCard(text, marker);
 	if (!split) return raw;
 	const shown = split.inline === "" ? split.question : `${split.question} → ${split.inline}`;
 	return raw.slice(0, raw.length - text.length) + shown;
 }
 
-/** Lines after `index` that are nested deeper than it (its subtree). */
-function subtree(lines: Line[], index: number, indent: number): Line[] {
-	const body: Line[] = [];
+type BodyLine = Exclude<Line, { kind: "hidden" }>;
+
+/** Lines after `index` that are nested deeper than it (its subtree), comments dropped. */
+function subtree(lines: Line[], index: number, indent: number): BodyLine[] {
+	const body: BodyLine[] = [];
 	for (let i = index + 1; i < lines.length; i++) {
 		const line = lines[i];
 		if (line === undefined) break;
+		if (line.kind === "hidden") continue;
 		if (line.kind !== "blank" && line.indent <= indent) break;
 		body.push(line);
 	}
@@ -117,13 +174,13 @@ function subtree(lines: Line[], index: number, indent: number): Line[] {
 	return body;
 }
 
-function renderSubtree(body: Line[]): string {
+function renderSubtree(body: BodyLine[], marker: string): string {
 	const indents = body.flatMap((l) => (l.kind === "blank" ? [] : [l.indent]));
 	const min = Math.min(...indents);
 	return body
 		.map((l) => {
 			if (l.kind === "blank") return "";
-			const shown = l.kind === "item" ? displayItem(l.raw) : l.raw;
+			const shown = l.kind === "item" ? displayItem(l.raw, marker) : l.raw;
 			return dedent(shown, min);
 		})
 		.join("\n");
@@ -170,25 +227,26 @@ export function pathOfId(id: CardId): string {
 }
 
 /**
- * Parses outline cards from one note.
- * - `- Q :: A` → answer A.
- * - `- Q ::` → answer is the item's whole subtree (markers stripped).
- * Nested items with `::` become their own cards too.
+ * Parses outline cards from one note (`marker` defaults to `;;`).
+ * - `- Q ;; A` → answer A.
+ * - `- Q ;;` → answer is the item's whole subtree (markers stripped).
+ * Nested items with the marker become their own cards too.
+ * Code blocks, frontmatter and `%%comments%%` are ignored.
  * Duplicate questions in one note keep only the first card.
  */
-export function parseCards(path: string, source: string): Card[] {
+export function parseCards(path: string, source: string, marker: string = DEFAULT_MARKER): Card[] {
 	const lines = classify(source);
 	const cards: Card[] = [];
 	const seen = new Set<CardId>();
 	lines.forEach((line, index) => {
 		if (line.kind !== "item") return;
-		const split = splitCard(line.text);
+		const split = splitCard(line.text, marker);
 		if (!split) return;
 		let answer = split.inline;
 		if (answer === "") {
 			const body = subtree(lines, index, line.indent);
 			if (body.length === 0) return;
-			answer = renderSubtree(body);
+			answer = renderSubtree(body, marker);
 		}
 		const id = cardId(path, split.question);
 		if (seen.has(id)) return;
