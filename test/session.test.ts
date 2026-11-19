@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import { type Card, parseCards } from "../src/parser";
+import { keyAction, keysOf, refreshQueue, relocate } from "../src/session";
+import type { States } from "../src/records";
+
+const NOTE = "n.md";
+const S = { due: 0, interval: 1, ease: 2.5, reps: 1, lapses: 0 };
+const parse = (src: string, path = NOTE) => parseCards(path, src);
+const q = (cards: readonly Card[]) => cards.map((c) => c.question);
+
+describe("relocate", () => {
+	it("follows a block id through an edited question and answer", () => {
+		const [card] = parse("- 首都は ;; 東京 ^tky001");
+		const after = parse("メモ\n- 日本の首都は？ ;; 東京都 ^tky001");
+		expect(relocate(card!, after)).toMatchObject({ question: "日本の首都は？", answer: "東京都", line: 1 });
+	});
+
+	it("finds a card without id by question after lines moved", () => {
+		const [, card] = parse("- 親 ;;\n  - Q ;; A");
+		const after = parse("- 足した ;; x\n- 親 ;;\n  - 足した2 ;; y\n  - Q ;; 直した答え");
+		expect(relocate(card!, after)).toMatchObject({ answer: "直した答え", line: 3 });
+	});
+
+	it("breaks ties by same indent, then nearest line", () => {
+		const [card] = parse("x\nx\nx\n  - Q ;; A");
+		const candidates = [...parse("- Q ;; top"), ...parse("x\nx\nx\nx\nx\nx\nx\nx\n  - Q ;; deep far"), ...parse("x\nx\n  - Q ;; deep near")];
+		expect(relocate(card!, candidates)?.answer).toBe("deep near");
+	});
+
+	it("returns null when the marker was removed or the question changed without an id", () => {
+		const [card] = parse("- Q ;; A");
+		expect(relocate(card!, parse("- Q A"))).toBeNull();
+		expect(relocate(card!, parse("- Q2 ;; A"))).toBeNull();
+		const [withId] = parse("- Q ;; A ^gone01");
+		expect(relocate(withId!, parse("- Q ;; A"))).toBeNull();
+	});
+
+	it("re-renders a subtree answer after a child was added", () => {
+		const [card] = parse("- 三原色 ;; ^rgb001\n  - 赤\n  - 緑");
+		const after = parse("- 三原色 ;; ^rgb001\n  - 赤\n  - 緑\n  - 青");
+		expect(relocate(card!, after)?.answer).toBe("- 赤\n- 緑\n- 青");
+	});
+});
+
+describe("refreshQueue", () => {
+	const before = parse("- 親 ;; ^par001\n  - 子");
+	const other = parse("- 他 ;; x", "other.md");
+	const queue = [...before, ...other];
+	const seen = new Set(queue.flatMap(keysOf));
+	const states: States = {};
+
+	it("updates the card on screen and appends cards made while editing", () => {
+		const edited = parse("- 親（直した） ;; ^par001\n  - 子 ;; 新しいカード\n  - 子2 ;;\n    - 孫");
+		const r = refreshQueue({ queue, path: NOTE, noteCards: edited, seen, states, newRemaining: 20 });
+		expect(r.currentGone).toBe(false);
+		expect(q(r.queue)).toEqual(["親（直した）", "他", "子", "子2"]);
+		expect(q(r.added)).toEqual(["子", "子2"]);
+	});
+
+	it("respects the new-card limit, counting new cards already waiting", () => {
+		const edited = parse("- 親 ;; ^par001\n  - a ;; 1\n  - b ;; 2\n  - c ;; 3");
+		// 親 and 他 are new and still waiting: 3 - 2 = 1 slot.
+		expect(q(refreshQueue({ queue, path: NOTE, noteCards: edited, seen, states, newRemaining: 3 }).added)).toEqual(["a"]);
+		// Once both have records, every slot left today is free.
+		const rated: States = { [before[0]!.key]: S, [other[0]!.key]: S };
+		expect(q(refreshQueue({ queue, path: NOTE, noteCards: edited, seen, states: rated, newRemaining: 2 }).added)).toEqual(["a", "b"]);
+	});
+
+	it("does not add cards that already have records or were seen", () => {
+		const edited = parse("- 親 ;; ^par001\n  - old ;; o ^old001\n  - 他 ;; x");
+		const r = refreshQueue({ queue, path: NOTE, noteCards: edited, seen, states: { [edited[1]!.key]: S }, newRemaining: 20 });
+		expect(q(r.added)).toEqual(["他"]); // n.md の「他」は other.md の「他」とは別カード
+		const again = refreshQueue({ queue: r.queue, path: NOTE, noteCards: edited, seen: new Set([...seen, ...r.added.flatMap(keysOf)]), states: {}, newRemaining: 20 });
+		expect(again.added.map((c) => c.blockId)).toEqual(["old001"]);
+	});
+
+	it("marks the card on screen as gone and drops other removed cards", () => {
+		const r = refreshQueue({ queue, path: NOTE, noteCards: parse("- 親\n  - 子"), seen, states, newRemaining: 20 });
+		expect(r.currentGone).toBe(true);
+		expect(q(r.queue)).toEqual(["親", "他"]);
+		const later = refreshQueue({ queue: [other[0]!, ...before], path: NOTE, noteCards: [], seen, states, newRemaining: 20 });
+		expect(later.currentGone).toBe(false);
+		expect(q(later.queue)).toEqual(["他"]);
+	});
+
+	it("follows a renamed note", () => {
+		const moved = parse("- 親 ;; ^par001\n  - 子", "dir/n.md");
+		const r = refreshQueue({ queue, path: "dir/n.md", oldPath: NOTE, noteCards: moved, seen, states, newRemaining: 20 });
+		expect(r.queue[0]?.path).toBe("dir/n.md");
+		expect(r.currentGone).toBe(false);
+	});
+});
+
+describe("keyAction", () => {
+	const plain = (key: string) => ({ key, modified: false, inEditable: false });
+
+	it("reveals with Space/Enter and grades with 1-4 only on the answer", () => {
+		expect(keyAction(plain(" "), "question")).toEqual({ kind: "reveal" });
+		expect(keyAction(plain("1"), "question")).toBeNull();
+		expect(keyAction(plain("1"), "answer")).toEqual({ kind: "grade", grade: "again" });
+		expect(keyAction(plain("4"), "answer")).toEqual({ kind: "grade", grade: "easy" });
+		expect(keyAction(plain("5"), "answer")).toBeNull();
+		expect(keyAction(plain("0"), "answer")).toBeNull();
+		expect(keyAction(plain("Enter"), "gone")).toEqual({ kind: "next" });
+		expect(keyAction(plain("1"), "gone")).toBeNull();
+		expect(keyAction(plain(" "), "done")).toBeNull();
+	});
+
+	it("ignores keys with modifiers or typed into an editable element", () => {
+		expect(keyAction({ key: "2", modified: false, inEditable: true }, "answer")).toBeNull();
+		expect(keyAction({ key: "2", modified: true, inEditable: false }, "answer")).toBeNull();
+		expect(keyAction({ key: " ", modified: false, inEditable: true }, "question")).toBeNull();
+	});
+});

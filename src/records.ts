@@ -27,6 +27,18 @@ export function withReview(states: Readonly<States>, card: Card, blockId: BlockI
 	return out;
 }
 
+/**
+ * Right after a block id is written: moves the card's legacy record to it, so
+ * the record survives later edits to the question (which change the legacy id).
+ */
+export function migrateLegacy(states: Readonly<States>, card: Card, blockId: BlockId): States | null {
+	const legacy = states[card.legacyId];
+	if (legacy === undefined || states[blockId] !== undefined) return null;
+	const out: States = { ...states, [blockId]: legacy };
+	delete out[card.legacyId];
+	return out;
+}
+
 /** Keys that no card in the vault refers to (as block id or legacy id). */
 export function unusedKeys(states: Readonly<States>, cards: readonly Card[]): RecordKey[] {
 	const used = new Set<RecordKey>();

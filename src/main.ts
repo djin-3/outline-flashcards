@@ -1,7 +1,5 @@
 import {
 	App,
-	Component,
-	MarkdownRenderer,
 	Modal,
 	Notice,
 	Plugin,
@@ -16,15 +14,9 @@ import { CardIndex } from "./card-index";
 import { DEFAULT_SETTINGS, PluginData, isValidMarker, parseData } from "./data";
 import { hasWantedTag, isExcluded, parseFolderList, parseTagList } from "./filter";
 import { type AppendResult, type BlockId, type Card, appendBlockId, blockIdsIn, isBlockId } from "./parser";
-import { moveLegacyKeys, stateOf, unusedKeys, withReview } from "./records";
-import { GRADES, Grade, Queue, buildQueue, dayKey, previewLabel, review } from "./schedule";
-
-const GRADE_LABELS: Record<Grade, string> = {
-	again: "もう一回",
-	hard: "難しい",
-	good: "普通",
-	easy: "簡単",
-};
+import { migrateLegacy, moveLegacyKeys, stateOf, unusedKeys, withReview } from "./records";
+import { ReviewView, VIEW_TYPE } from "./review-view";
+import { type Grade, buildQueue, dayKey, review } from "./schedule";
 
 /** Thrown inside vault.process to leave the note untouched. */
 class NoWrite extends Error {}
@@ -47,6 +39,7 @@ export default class OutlineFlashcards extends Plugin {
 	async onload() {
 		this.data = parseData(await this.loadData());
 		this.index = new CardIndex(this.app.vault, () => this.data.settings.marker);
+		this.registerView(VIEW_TYPE, (leaf) => new ReviewView(leaf, this));
 
 		const ribbon = this.addRibbonIcon("layers", "Outline Flashcards: 全ノートを復習", () => {
 			void this.startReview(null);
@@ -83,7 +76,11 @@ export default class OutlineFlashcards extends Plugin {
 		// Vault events before layout-ready replay every file as "create"; the first full read covers them.
 		this.app.workspace.onLayoutReady(() => {
 			const update = (file: TAbstractFile) => {
-				if (file instanceof TFile) void this.index.update(file).then(refresh);
+				if (!(file instanceof TFile)) return;
+				void this.index.update(file).then(() => {
+					refresh();
+					this.notifyViews(file.path);
+				});
 			};
 			this.registerEvent(this.app.vault.on("create", update));
 			this.registerEvent(this.app.vault.on("modify", update));
@@ -91,6 +88,7 @@ export default class OutlineFlashcards extends Plugin {
 				this.app.vault.on("delete", (file) => {
 					this.index.remove(file.path);
 					refresh();
+					this.notifyViews(file.path);
 				}),
 			);
 			this.registerEvent(this.app.vault.on("rename", (file, oldPath) => void this.onRename(file, oldPath)));
@@ -136,7 +134,17 @@ export default class OutlineFlashcards extends Plugin {
 			new Notice("今日復習するカードはありません");
 			return;
 		}
-		new ReviewModal(this.app, this, queue).open();
+		const { workspace } = this.app;
+		const leaf = workspace.getLeavesOfType(VIEW_TYPE)[0] ?? workspace.getLeaf("tab");
+		await leaf.setViewState({ type: VIEW_TYPE, active: true });
+		await workspace.revealLeaf(leaf);
+		if (leaf.view instanceof ReviewView) leaf.view.start(queue);
+	}
+
+	private notifyViews(path: string, oldPath?: string) {
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+			if (leaf.view instanceof ReviewView) leaf.view.onNoteChanged(path, oldPath);
+		}
 	}
 
 	/**
@@ -145,26 +153,48 @@ export default class OutlineFlashcards extends Plugin {
 	 * now known (with its block id), or null when nothing was saved.
 	 */
 	async recordReview(card: Card, grade: Grade): Promise<Card | null> {
-		const blockId = card.blockId ?? (await this.writeBlockId(card));
-		if (blockId === null) return null;
+		let rated = card;
+		if (card.blockId === null) {
+			const r = await this.assignBlockId(card);
+			if (r.kind === "failed") {
+				new Notice(`Outline Flashcards: ${r.why}ので評価を保存しませんでした（${card.path}「${card.question}」）`);
+				return null;
+			}
+			rated = r.card;
+		}
 		const now = Date.now();
-		const prev = stateOf(card, this.data.states);
+		const prev = stateOf(rated, this.data.states);
 		if (prev === undefined) {
 			const today = dayKey(now);
 			const count = this.data.newToday.day === today ? this.data.newToday.count : 0;
 			this.data.newToday = { day: today, count: count + 1 };
 		}
-		this.data.states = withReview(this.data.states, card, blockId, review(prev, grade, now));
+		this.data.states = withReview(this.data.states, rated, rated.blockId, review(prev, grade, now));
 		await this.save();
-		return { ...card, key: blockId, blockId };
+		return rated;
 	}
 
-	/** Appends ` ^id` to the card's line with vault.process. Only that line end changes. */
-	private async writeBlockId(card: Card): Promise<BlockId | null> {
-		const fail = (why: string) => {
-			new Notice(`Outline Flashcards: ${why}ので評価を保存しませんでした（${card.path}「${card.question}」）`);
-			return null;
-		};
+	/**
+	 * Gives a card its block id (appended to its line) and moves any legacy
+	 * record onto it. The only write this plugin makes to notes.
+	 */
+	async assignBlockId(card: Card): Promise<{ kind: "ok"; card: Card } | { kind: "failed"; why: string }> {
+		const written = await this.writeBlockId(card);
+		if (typeof written === "string") return { kind: "failed", why: written };
+		const migrated = migrateLegacy(this.data.states, card, written);
+		if (migrated) {
+			this.data.states = migrated;
+			await this.save();
+		}
+		return { kind: "ok", card: { ...card, key: written, blockId: written } };
+	}
+
+	/**
+	 * Appends ` ^id` to the card's line with vault.process. Only that line end
+	 * changes. Returns the id, or why it could not be written.
+	 */
+	private async writeBlockId(card: Card): Promise<BlockId | string> {
+		const fail = (why: string) => why;
 		const file = this.app.vault.getAbstractFileByPath(card.path);
 		if (!(file instanceof TFile)) return fail("ノートが見つからない");
 		const taken = new Set<string>(this.index.cards().flatMap((c) => (c.blockId === null ? [] : [c.blockId])));
@@ -218,8 +248,10 @@ export default class OutlineFlashcards extends Plugin {
 			this.data.states = moved;
 			await this.save();
 		}
-		if (file instanceof TFile) await this.index.rename(file, oldPath);
-		else this.index.remove(oldPath);
+		if (file instanceof TFile) {
+			await this.index.rename(file, oldPath);
+			this.notifyViews(file.path, oldPath);
+		} else this.index.remove(oldPath);
 		this.requestBadgeRefresh();
 	}
 
@@ -273,96 +305,6 @@ class ConfirmModal extends Modal {
 
 	onClose() {
 		this.contentEl.empty();
-	}
-}
-
-class ReviewModal extends Modal {
-	private readonly cards: Card[];
-	private readonly renderer = new Component();
-	private reviewed = 0;
-	private revealed = false;
-
-	constructor(app: App, private readonly plugin: OutlineFlashcards, queue: Queue) {
-		super(app);
-		this.cards = [...queue.due, ...queue.fresh];
-	}
-
-	onOpen() {
-		this.modalEl.addClass("outline-flashcards-modal");
-		this.renderer.load();
-		this.scope.register([], " ", () => {
-			this.reveal();
-			return false;
-		});
-		GRADES.forEach((grade, i) => {
-			this.scope.register([], String(i + 1), () => {
-				void this.grade(grade);
-				return false;
-			});
-		});
-		this.show();
-	}
-
-	onClose() {
-		this.renderer.unload();
-		this.contentEl.empty();
-		void this.plugin.refreshBadge();
-	}
-
-	private get current(): Card | undefined {
-		return this.cards[0];
-	}
-
-	private show() {
-		const { contentEl } = this;
-		contentEl.empty();
-		this.revealed = false;
-		const card = this.current;
-		if (!card) {
-			contentEl.createEl("p", { cls: "outline-flashcards-done", text: `おつかれさま。${this.reviewed} 回復習しました。` });
-			return;
-		}
-		contentEl.createDiv({ cls: "outline-flashcards-meta", text: `残り ${this.cards.length} 枚 · ${card.path}` });
-		const question = contentEl.createDiv({ cls: "outline-flashcards-question" });
-		void MarkdownRenderer.render(this.app, card.question, question, card.path, this.renderer);
-		contentEl.createDiv({ cls: "outline-flashcards-answer" });
-		const actions = contentEl.createDiv({ cls: "outline-flashcards-actions" });
-		const showBtn = actions.createEl("button", { text: "答えを見る", cls: "mod-cta" });
-		showBtn.addEventListener("click", () => this.reveal());
-	}
-
-	private reveal() {
-		const card = this.current;
-		if (!card || this.revealed) return;
-		this.revealed = true;
-		const answer = this.contentEl.querySelector<HTMLElement>(".outline-flashcards-answer");
-		const actions = this.contentEl.querySelector<HTMLElement>(".outline-flashcards-actions");
-		if (!answer || !actions) return;
-		void MarkdownRenderer.render(this.app, card.answer, answer, card.path, this.renderer);
-		actions.empty();
-		const now = Date.now();
-		const prev = stateOf(card, this.plugin.data.states);
-		for (const grade of GRADES) {
-			const btn = actions.createEl("button", { cls: `outline-flashcards-grade is-${grade}` });
-			btn.createDiv({ text: GRADE_LABELS[grade] });
-			btn.createDiv({ cls: "outline-flashcards-interval", text: previewLabel(prev, grade, now) });
-			btn.addEventListener("click", () => void this.grade(grade));
-		}
-	}
-
-	private async grade(grade: Grade) {
-		if (!this.revealed) return;
-		this.revealed = false;
-		const card = this.cards.shift();
-		if (!card) return;
-		const saved = await this.plugin.recordReview(card, grade);
-		// Not saved (line not found): drop it from this session; the notice says why.
-		if (saved) {
-			this.reviewed++;
-			// "Again" cards come back later in the same session.
-			if (grade === "again") this.cards.push(saved);
-		}
-		this.show();
 	}
 }
 

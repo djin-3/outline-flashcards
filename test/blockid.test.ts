@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseData } from "../src/data";
 import { type BlockId, type Card, appendBlockId, dedupeAcrossNotes, isBlockId, legacyId, parseCards } from "../src/parser";
-import { moveLegacyKeys, stateOf, unusedKeys, withReview } from "../src/records";
+import { migrateLegacy, moveLegacyKeys, stateOf, unusedKeys, withReview } from "../src/records";
 import { buildQueue, review } from "../src/schedule";
 
 const id = (text: string): BlockId => {
@@ -110,6 +110,13 @@ describe("records", () => {
 		const next = review(stateOf(card, states), "good", NOW);
 		const after = withReview(states, card, id("blk001"), next);
 		expect(after).toEqual({ blk001: next });
+	});
+
+	it("moves a legacy record onto a newly written id (before the question is edited)", () => {
+		const states = { [card.legacyId]: S };
+		expect(migrateLegacy(states, card, id("edt001"))).toEqual({ edt001: S });
+		expect(migrateLegacy({}, card, id("edt001"))).toBeNull();
+		expect(migrateLegacy({ ...states, [id("edt001")]: S }, card, id("edt001"))).toBeNull();
 	});
 
 	it("finds a legacy record for a card whose id the user typed by hand", () => {
