@@ -1,0 +1,14 @@
+.outline-flashcards-modal { width: min(640px, 95vw); }
+.outline-flashcards-meta { font-size: var(--font-ui-smaller); color: var(--text-muted); margin-bottom: 0.75em; }
+.outline-flashcards-question { font-size: 1.2em; font-weight: 600; }
+.outline-flashcards-answer:not(:empty) { margin-top: 1em; padding-top: 1em; border-top: 1px solid var(--background-modifier-border); }
+.outline-flashcards-actions { display: flex; gap: 0.5em; justify-content: center; margin-top: 1.25em; flex-wrap: wrap; }
+.outline-flashcards-actions button { min-width: 6em; height: auto; padding: 0.4em 0.9em; flex-direction: column; }
+.outline-flashcards-interval { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.outline-flashcards-grade.is-again { border-bottom: 2px solid var(--color-red); }
+.outline-flashcards-grade.is-hard { border-bottom: 2px solid var(--color-orange); }
+.outline-flashcards-grade.is-good { border-bottom: 2px solid var(--color-green); }
+.outline-flashcards-grade.is-easy { border-bottom: 2px solid var(--color-blue); }
+.outline-flashcards-done { text-align: center; padding: 1em 0; }
+.outline-flashcards-badge:not(:empty) { position: absolute; top: 0; right: 0; min-width: 1.4em; padding: 0 0.3em; border-radius: 0.7em; font-size: 0.65em; line-height: 1.4em; text-align: center; background: var(--interactive-accent); color: var(--text-on-accent); pointer-events: none; }
+.side-dock-ribbon-action:has(.outline-flashcards-badge) { position: relative; }
