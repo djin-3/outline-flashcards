@@ -1,13 +1,21 @@
 // Plugin data shape and its parse from data.json (the only boundary for saved state).
 import { parseFolderList, parseTagList, type NoteFilter } from "./filter";
-import { DEFAULT_MARKER, type CardId } from "./parser";
+import { DEFAULT_MARKER } from "./parser";
+import { type States, isRecordKey } from "./records";
 import type { ReviewState } from "./schedule";
 
 export type Settings = NoteFilter & { newPerDay: number; marker: string };
 
+/**
+ * 1 = 0.1–0.2 (no field; keys are legacy `path#hash`).
+ * 2 = 0.3+ (keys are block ids, legacy keys until migrated).
+ */
+export const DATA_VERSION = 2;
+
 export type PluginData = {
+	version: typeof DATA_VERSION;
 	settings: Settings;
-	states: Record<CardId, ReviewState>;
+	states: States;
 	/** New cards introduced on `day` (local YYYY-MM-DD). */
 	newToday: { day: string; count: number };
 };
@@ -47,16 +55,17 @@ export function parseData(raw: unknown): PluginData {
 	const data = isRecord(raw) ? raw : {};
 	const settings = isRecord(data.settings) ? data.settings : {};
 	const newPerDay = num(settings.newPerDay);
-	const states: Record<CardId, ReviewState> = {};
+	// Version 1 data has the same shape with only legacy keys, so one parse reads both.
+	const states: States = {};
 	if (isRecord(data.states)) {
-		for (const [id, value] of Object.entries(data.states)) {
+		for (const [key, value] of Object.entries(data.states)) {
 			const state = parseState(value);
-			// Keys were written by this plugin from CardId values.
-			if (state) states[id as CardId] = state;
+			if (state && isRecordKey(key)) states[key] = state;
 		}
 	}
 	const newToday = isRecord(data.newToday) ? data.newToday : {};
 	return {
+		version: DATA_VERSION,
 		settings: {
 			newPerDay: newPerDay !== null && newPerDay >= 0 ? Math.floor(newPerDay) : DEFAULT_SETTINGS.newPerDay,
 			marker: typeof settings.marker === "string" && isValidMarker(settings.marker) ? settings.marker : DEFAULT_MARKER,

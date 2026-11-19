@@ -1,14 +1,24 @@
 // Pure outline parser: no Obsidian imports, so it runs under node tests.
 
-export type CardId = string & { readonly __brand: "CardId" };
+/** Obsidian block id (`^abc123` without the caret). Unique across the vault. */
+export type BlockId = string & { readonly __brand: "BlockId" };
+/** 0.2-era record key: `path#hash(question)`. Used until a block id is written. */
+export type LegacyId = string & { readonly __brand: "LegacyId" };
+/** Key into the saved review records. */
+export type RecordKey = BlockId | LegacyId;
 
 export type Card = {
-	id: CardId;
+	/** Record key: the block id once written, else the legacy id. */
+	key: RecordKey;
+	blockId: BlockId | null;
+	legacyId: LegacyId;
 	path: string;
 	question: string;
 	answer: string;
 	/** 0-based line of the question in the note. */
 	line: number;
+	/** Indent column of the question item (tab = 4). */
+	indent: number;
 };
 
 type Line =
@@ -137,6 +147,21 @@ function markerIndex(text: string, marker: string): number {
 	return -1;
 }
 
+const BLOCK_ID = /\s\^([A-Za-z0-9-]+)\s*$/;
+const BLOCK_ID_CHARS = /^[A-Za-z0-9-]+$/;
+
+export function isBlockId(text: string): text is BlockId {
+	return BLOCK_ID_CHARS.test(text);
+}
+
+/** Splits a trailing ` ^id` off a line's text. */
+function takeBlockId(text: string): { text: string; blockId: BlockId | null } {
+	const m = BLOCK_ID.exec(text);
+	const id = m?.[1];
+	if (m === null || id === undefined || !isBlockId(id)) return { text, blockId: null };
+	return { text: text.slice(0, m.index), blockId: id };
+}
+
 type Split = { question: string; inline: string };
 
 function splitCard(text: string, marker: string): Split | null {
@@ -147,10 +172,12 @@ function splitCard(text: string, marker: string): Split | null {
 	return { question, inline: text.slice(at + marker.length).trim() };
 }
 
-/** Item text as shown inside a parent's answer: the marker is removed. */
-function displayItem(raw: string, marker: string): string {
-	const m = ITEM.exec(raw);
-	const text = m?.[2];
+/** A line as shown inside a parent's answer: block id and marker removed. */
+function displayLine(line: Exclude<BodyLine, { kind: "blank" }>, marker: string): string {
+	if (line.kind === "code") return line.raw;
+	const raw = takeBlockId(line.raw).text;
+	if (line.kind === "text") return raw;
+	const text = ITEM.exec(raw)?.[2];
 	if (text === undefined) return raw;
 	const split = splitCard(text, marker);
 	if (!split) return raw;
@@ -180,8 +207,7 @@ function renderSubtree(body: BodyLine[], marker: string): string {
 	return body
 		.map((l) => {
 			if (l.kind === "blank") return "";
-			const shown = l.kind === "item" ? displayItem(l.raw, marker) : l.raw;
-			return dedent(shown, min);
+			return dedent(displayLine(l, marker), min);
 		})
 		.join("\n");
 }
@@ -217,41 +243,125 @@ export function hash(text: string): string {
 	return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 
-export function cardId(path: string, question: string): CardId {
-	return `${path}#${hash(normalizeQuestion(question))}` as CardId;
+export function legacyId(path: string, question: string): LegacyId {
+	return `${path}#${hash(normalizeQuestion(question))}` as LegacyId;
 }
 
-/** Returns the path part of a card id (ids are `path#hash`). */
-export function pathOfId(id: CardId): string {
+/** Legacy ids contain `#`; block ids never do. */
+export function isLegacyKey(key: string): boolean {
+	return key.includes("#");
+}
+
+/** Path part of a legacy id. */
+export function pathOfLegacyId(id: LegacyId): string {
 	return id.slice(0, id.lastIndexOf("#"));
+}
+
+/** Every card item in a note, before any de-duplication. */
+type Found = { line: number; indent: number; question: string; inline: string; blockId: BlockId | null };
+
+function findCards(lines: Line[], marker: string): Found[] {
+	const found: Found[] = [];
+	lines.forEach((line, index) => {
+		if (line.kind !== "item") return;
+		const { text, blockId } = takeBlockId(line.text);
+		const split = splitCard(text, marker);
+		if (split) found.push({ line: index, indent: line.indent, blockId, ...split });
+	});
+	return found;
 }
 
 /**
  * Parses outline cards from one note (`marker` defaults to `;;`).
  * - `- Q ;; A` → answer A.
- * - `- Q ;;` → answer is the item's whole subtree (markers stripped).
+ * - `- Q ;;` → answer is the item's whole subtree (markers and block ids stripped).
+ * - A trailing ` ^id` is the card's block id and is not part of Q or A.
  * Nested items with the marker become their own cards too.
  * Code blocks, frontmatter and `%%comments%%` are ignored.
- * Duplicate questions in one note keep only the first card.
+ * Within a note, a repeated block id, or a repeated question with no block id,
+ * keeps only the first card.
  */
 export function parseCards(path: string, source: string, marker: string = DEFAULT_MARKER): Card[] {
 	const lines = classify(source);
 	const cards: Card[] = [];
-	const seen = new Set<CardId>();
-	lines.forEach((line, index) => {
-		if (line.kind !== "item") return;
-		const split = splitCard(line.text, marker);
-		if (!split) return;
-		let answer = split.inline;
+	const seen = new Set<RecordKey>();
+	for (const f of findCards(lines, marker)) {
+		let answer = f.inline;
 		if (answer === "") {
-			const body = subtree(lines, index, line.indent);
-			if (body.length === 0) return;
+			const body = subtree(lines, f.line, f.indent);
+			if (body.length === 0) continue;
 			answer = renderSubtree(body, marker);
 		}
-		const id = cardId(path, split.question);
-		if (seen.has(id)) return;
-		seen.add(id);
-		cards.push({ id, path, question: split.question, answer, line: index });
-	});
+		const legacy = legacyId(path, f.question);
+		const key: RecordKey = f.blockId ?? legacy;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		cards.push({ key, blockId: f.blockId, legacyId: legacy, path, question: f.question, answer, line: f.line, indent: f.indent });
+	}
 	return cards;
+}
+
+export type AppendResult =
+	| { kind: "added"; content: string; blockId: BlockId }
+	| { kind: "existing"; blockId: BlockId }
+	| { kind: "notFound" }
+	| { kind: "ambiguous" };
+
+/**
+ * Gives the card with this question and indent a block id by appending
+ * ` ^id` to the end of its line. Nothing else in `content` changes.
+ * The line is looked up again in `content`, so shifted line numbers are fine.
+ * If the line already ends with a block id, that id is returned instead.
+ */
+export function appendBlockId(args: {
+	content: string;
+	question: string;
+	indent: number;
+	marker: string;
+	newId: BlockId;
+}): AppendResult {
+	const { content, marker, newId } = args;
+	const wanted = normalizeQuestion(args.question);
+	const matches = findCards(classify(content), marker).filter(
+		(f) => f.indent === args.indent && normalizeQuestion(f.question) === wanted,
+	);
+	const [target] = matches;
+	if (target === undefined) return { kind: "notFound" };
+	if (matches.length > 1) return { kind: "ambiguous" };
+	if (target.blockId !== null) return { kind: "existing", blockId: target.blockId };
+
+	const lines = content.split("\n");
+	const raw = lines[target.line];
+	if (raw === undefined) return { kind: "notFound" };
+	const cr = raw.endsWith("\r") ? "\r" : "";
+	lines[target.line] = `${raw.slice(0, raw.length - cr.length)} ^${newId}${cr}`;
+	const next = lines.join("\n");
+	// e.g. a line ending inside an open %% comment: the id would not be read back.
+	const check = findCards(classify(next), marker).find((f) => f.line === target.line);
+	if (check?.blockId !== newId) return { kind: "notFound" };
+	return { kind: "added", content: next, blockId: newId };
+}
+
+/** All `^id`s that appear anywhere in a note (to avoid collisions). */
+export function blockIdsIn(content: string): Set<string> {
+	return new Set(Array.from(content.matchAll(/\^([A-Za-z0-9-]+)/g), (m) => m[1] ?? ""));
+}
+
+/**
+ * Vault-wide de-duplication: notes in path order, the first card with a block
+ * id wins and later copies are dropped. Cards without a block id are kept.
+ */
+export function dedupeAcrossNotes(notes: ReadonlyMap<string, readonly Card[]>): Card[] {
+	const out: Card[] = [];
+	const seen = new Set<BlockId>();
+	for (const path of [...notes.keys()].sort()) {
+		for (const card of notes.get(path) ?? []) {
+			if (card.blockId !== null) {
+				if (seen.has(card.blockId)) continue;
+				seen.add(card.blockId);
+			}
+			out.push(card);
+		}
+	}
+	return out;
 }

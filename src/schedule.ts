@@ -1,5 +1,6 @@
 // Pure SM-2 style scheduler and queue builder. No Obsidian imports.
-import type { Card, CardId } from "./parser";
+import type { Card } from "./parser";
+import { type States, stateOf } from "./records";
 
 export const GRADES = ["again", "hard", "good", "easy"] as const;
 export type Grade = (typeof GRADES)[number];
@@ -80,20 +81,20 @@ export type Queue = { due: Card[]; fresh: Card[] };
  */
 export function buildQueue(
 	cards: Card[],
-	states: Readonly<Record<CardId, ReviewState>>,
+	states: Readonly<States>,
 	now: number,
 	newLimit: number,
 ): Queue {
 	const due: Card[] = [];
 	const fresh: Card[] = [];
 	for (const card of cards) {
-		const state = states[card.id];
+		const state = stateOf(card, states);
 		if (state === undefined) {
 			if (fresh.length < newLimit) fresh.push(card);
 		} else if (state.due <= now) {
 			due.push(card);
 		}
 	}
-	due.sort((a, b) => (states[a.id]?.due ?? 0) - (states[b.id]?.due ?? 0));
+	due.sort((a, b) => (stateOf(a, states)?.due ?? 0) - (stateOf(b, states)?.due ?? 0));
 	return { due, fresh };
 }

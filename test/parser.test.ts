@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardId, parseCards } from "../src/parser";
+import { legacyId, parseCards } from "../src/parser";
 
 const qa = (src: string) => parseCards("note.md", src).map((c) => [c.question, c.answer]);
 
@@ -101,8 +101,8 @@ describe("parseCards", () => {
 
 	it("gives stable ids from path + normalized question", () => {
 		const [a] = parseCards("x.md", "- 問題  です ;;  A");
-		expect(a?.id).toBe(cardId("x.md", "問題 です"));
-		expect(a?.id).not.toBe(cardId("y.md", "問題 です"));
+		expect(a?.key).toBe(legacyId("x.md", "問題 です"));
+		expect(a?.key).not.toBe(legacyId("y.md", "問題 です"));
 		expect(parseCards("x.md", "- Q ;; 1\n- Q ;; 2")).toHaveLength(1);
 	});
 
@@ -142,8 +142,8 @@ describe("parseCards", () => {
 	});
 
 	it("keeps card ids when only the marker changes", () => {
-		const before = parseCards("n.md", "- 問題 :: 答え\n- 親 ::\n  - 子", "::").map((c) => c.id);
-		const after = parseCards("n.md", "- 問題 ;; 答え\n- 親 ;;\n  - 子", ";;").map((c) => c.id);
+		const before = parseCards("n.md", "- 問題 :: 答え\n- 親 ::\n  - 子", "::").map((c) => c.key);
+		const after = parseCards("n.md", "- 問題 ;; 答え\n- 親 ;;\n  - 子", ";;").map((c) => c.key);
 		expect(after).toEqual(before);
 	});
 });

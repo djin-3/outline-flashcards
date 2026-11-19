@@ -40,9 +40,9 @@ describe("buildQueue", () => {
 
 	it("returns due cards oldest first and caps new cards", () => {
 		const states = {
-			[a!.id]: { due: NOW - 1000, interval: 1, ease: 2.5, reps: 1, lapses: 0 },
-			[b!.id]: { due: NOW - 5000, interval: 1, ease: 2.5, reps: 1, lapses: 0 },
-			[c!.id]: { due: NOW + DAY, interval: 3, ease: 2.5, reps: 2, lapses: 0 },
+			[a!.key]: { due: NOW - 1000, interval: 1, ease: 2.5, reps: 1, lapses: 0 },
+			[b!.key]: { due: NOW - 5000, interval: 1, ease: 2.5, reps: 1, lapses: 0 },
+			[c!.key]: { due: NOW + DAY, interval: 3, ease: 2.5, reps: 2, lapses: 0 },
 		};
 		const q = buildQueue(cards, states, NOW, 0);
 		expect(q.due.map((x) => x.question)).toEqual(["b", "a"]);
