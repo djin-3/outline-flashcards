@@ -1,7 +1,7 @@
 {
 	"id": "outline-flashcards",
 	"name": "Outline Flashcards",
-	"version": "0.4.1",
+	"version": "0.5.0",
 	"minAppVersion": "1.5.0",
 	"description": "Turn nested bullet lists into spaced-repetition flashcards with ;; (configurable). The child items become the answer.",
 	"author": "Djin-3",

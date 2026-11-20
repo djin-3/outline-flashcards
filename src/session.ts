@@ -69,8 +69,8 @@ export type Phase = "question" | "answer" | "gone" | "done";
 export type KeyAction = { kind: "reveal" } | { kind: "next" } | { kind: "grade"; grade: Grade };
 
 /**
- * What a key press in the review view does. Only plain keys count, and never
- * while typing in an editable element, so editing a note never grades a card.
+ * What a key press in the review modal does. Only plain keys count, and never
+ * while typing in an editable element, so typing in the editor never grades a card.
  */
 export function keyAction(key: { key: string; modified: boolean; inEditable: boolean }, phase: Phase): KeyAction | null {
 	if (key.modified || key.inEditable) return null;

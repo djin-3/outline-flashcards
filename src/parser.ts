@@ -33,7 +33,7 @@ const TAB_WIDTH = 4;
 const ITEM = /^([ \t]*)(?:[-*+]|\d+[.)])[ \t]+(.*)$/;
 const FENCE = /^[ \t]*(```|~~~)/;
 
-function indentOf(raw: string): number {
+export function indentOf(raw: string): number {
 	let col = 0;
 	for (const ch of raw) {
 		if (ch === " ") col += 1;

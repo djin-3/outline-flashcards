@@ -1,5 +1,4 @@
-.outline-flashcards-view { padding: var(--size-4-6) var(--size-4-4); }
-.outline-flashcards-view:focus { outline: none; }
+.outline-flashcards-modal { width: min(720px, 100%); }
 .outline-flashcards-card { max-width: 640px; margin: 0 auto; }
 .outline-flashcards-meta { font-size: var(--font-ui-smaller); color: var(--text-muted); margin-bottom: 0.75em; word-break: break-all; }
 .outline-flashcards-question { font-size: 1.2em; font-weight: 600; }
@@ -8,6 +7,9 @@
 .outline-flashcards-actions button { min-width: 6em; height: auto; padding: 0.4em 0.9em; flex-direction: column; }
 .outline-flashcards-edit-row { margin-top: 0.75em; }
 .outline-flashcards-edit-row button { min-width: 0; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.outline-flashcards-edit-hint { font-size: var(--font-ui-smaller); color: var(--text-muted); margin-bottom: 0.5em; }
+.outline-flashcards-editor { display: block; width: 100%; box-sizing: border-box; min-height: 10em; max-height: 60vh; resize: vertical; font-family: var(--font-monospace); font-size: var(--font-ui-small); line-height: 1.5; tab-size: 4; }
+.is-mobile .outline-flashcards-editor { min-height: 12em; font-size: 16px; }
 .outline-flashcards-interval { font-size: var(--font-ui-smaller); color: var(--text-muted); }
 .outline-flashcards-grade.is-again { border-bottom: 2px solid var(--color-red); }
 .outline-flashcards-grade.is-hard { border-bottom: 2px solid var(--color-orange); }
