@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Card, parseCards } from "../src/parser";
-import { keyAction, keysOf, refreshQueue, relocate } from "../src/session";
+import { deckTitle, keyAction, keysOf, noteCaption, refreshQueue, relocate, sessionProgress } from "../src/session";
 import type { States } from "../src/records";
 import { fromSm2 } from "../src/schedule";
 
@@ -111,5 +111,42 @@ describe("keyAction", () => {
 		expect(keyAction({ key: "2", modified: false, inEditable: true }, "answer")).toBeNull();
 		expect(keyAction({ key: "2", modified: true, inEditable: false }, "answer")).toBeNull();
 		expect(keyAction({ key: " ", modified: false, inEditable: true }, "question")).toBeNull();
+	});
+});
+
+describe("deckTitle", () => {
+	it("uses the note basename for a single-note review", () => {
+		expect(deckTitle({ kind: "note", basename: "Sample note B" })).toBe("Sample note B");
+	});
+
+	it("uses 全ノート when reviewing all notes with no tag filter", () => {
+		expect(deckTitle({ kind: "all", tags: [] })).toBe("全ノート");
+	});
+
+	it("joins the tag filter for an all-notes review", () => {
+		expect(deckTitle({ kind: "all", tags: ["資料", "言語"] })).toBe("資料、言語");
+	});
+});
+
+describe("noteCaption", () => {
+	it("strips a trailing .md and leaves the rest of the path", () => {
+		expect(noteCaption("notes/language/Sample note A.md")).toBe("notes/language/Sample note A");
+		expect(noteCaption("inbox/note")).toBe("inbox/note");
+	});
+});
+
+describe("sessionProgress", () => {
+	it("counts the card on screen as n, and remaining plus already-rated as N", () => {
+		expect(sessionProgress({ reviewed: 0, remaining: 20 })).toEqual({ current: 1, total: 20 });
+		expect(sessionProgress({ reviewed: 2, remaining: 18 })).toEqual({ current: 3, total: 20 });
+	});
+
+	it("grows N when a learning card is requeued or a new card is added", () => {
+		expect(sessionProgress({ reviewed: 2, remaining: 19 })).toEqual({ current: 3, total: 21 });
+	});
+
+	it("shows reviewed/reviewed when the queue is empty", () => {
+		expect(sessionProgress({ reviewed: 20, remaining: 0 })).toEqual({ current: 20, total: 20 });
+		expect(sessionProgress({ reviewed: 0, remaining: 0 })).toEqual({ current: 0, total: 0 });
 	});
 });

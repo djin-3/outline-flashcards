@@ -1,21 +1,154 @@
-.outline-flashcards-modal { width: min(720px, 100%); }
-.outline-flashcards-card { max-width: 640px; margin: 0 auto; }
-.outline-flashcards-meta { font-size: var(--font-ui-smaller); color: var(--text-muted); margin-bottom: 0.75em; word-break: break-all; padding-right: 72px; }
-.outline-flashcards-question { font-size: 1.2em; font-weight: 600; }
+/* Default close X and title are hidden: the header draws its own X so the
+   three-part row (edit, deck + progress, close) can be a simple grid.
+   Aligning to the absolutely positioned .modal-close-button was fragile. */
+.outline-flashcards-modal .modal-close-button,
+.outline-flashcards-modal .modal-title { display: none; }
+
+.outline-flashcards-modal {
+	width: min(92vw, 900px);
+	height: 88vh;
+	max-width: none;
+	max-height: none;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+	padding: 0;
+}
+.outline-flashcards-modal .modal-content {
+	flex: 1;
+	min-height: 0;
+	height: auto;
+	max-height: none;
+	overflow: hidden;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+/* Phone and narrow windows: almost full, with a visible margin so it still
+   reads as a floating modal. Padding lives on the overlay, not the dialog. */
+.outline-flashcards-overlay.outline-flashcards-phone,
+.is-phone .outline-flashcards-overlay {
+	padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+	align-items: stretch;
+	justify-content: stretch;
+}
+.outline-flashcards-phone .outline-flashcards-modal,
+.is-phone .outline-flashcards-modal {
+	width: 100%;
+	height: 100%;
+	max-width: none;
+	max-height: none;
+	margin: 0;
+	border-radius: var(--radius-l);
+}
+@media (max-width: 600px) {
+	.outline-flashcards-overlay:not(.outline-flashcards-phone) {
+		padding: 12px;
+		align-items: stretch;
+		justify-content: stretch;
+	}
+	.outline-flashcards-overlay:not(.outline-flashcards-phone) .outline-flashcards-modal {
+		width: 100%;
+		height: 100%;
+		max-width: none;
+		max-height: none;
+	}
+}
+
+.outline-flashcards-layout {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+	height: 100%;
+}
+
+.outline-flashcards-header {
+	display: grid;
+	grid-template-columns: 2.5em 1fr 2.5em;
+	align-items: center;
+	flex-shrink: 0;
+	gap: 0.25em;
+	padding: 0.4em 0.5em;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+.outline-flashcards-status {
+	display: flex;
+	align-items: baseline;
+	justify-content: center;
+	gap: 0.75em;
+	min-width: 0;
+	overflow: hidden;
+}
+.outline-flashcards-deck {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: var(--font-medium, 500);
+}
+.outline-flashcards-progress {
+	flex-shrink: 0;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+.outline-flashcards-header .clickable-icon.is-disabled {
+	opacity: 0.35;
+	pointer-events: none;
+}
+
+.outline-flashcards-body {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: 0.9em 1.1em 1em;
+	display: flex;
+	flex-direction: column;
+}
+.outline-flashcards-note {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint, var(--text-muted));
+	margin-bottom: 0.6em;
+	word-break: break-all;
+}
+.outline-flashcards-question { font-size: 1.05em; }
 .outline-flashcards-answer { margin-top: 1em; padding-top: 1em; border-top: 1px solid var(--background-modifier-border); }
-.outline-flashcards-actions { display: flex; gap: 0.5em; justify-content: center; margin-top: 1.25em; flex-wrap: wrap; }
-.outline-flashcards-actions button { min-width: 6em; height: auto; padding: 0.4em 0.9em; flex-direction: column; }
-/* ⋮ menu button left of the modal X. Fallback for the default X (top/right var(--size-2-3), about 28px wide); review-modal.ts re-aligns it to the real X after layout. */
-.outline-flashcards-modal .outline-flashcards-more { position: absolute; top: var(--size-2-3); right: calc(var(--size-2-3) + 32px); z-index: 1; }
-.outline-flashcards-edit-hint { font-size: var(--font-ui-smaller); color: var(--text-muted); margin-bottom: 0.5em; }
-.outline-flashcards-editor { display: block; width: 100%; box-sizing: border-box; min-height: 10em; max-height: 60vh; resize: vertical; font-family: var(--font-monospace); font-size: var(--font-ui-small); line-height: 1.5; tab-size: 4; }
-.is-mobile .outline-flashcards-editor { min-height: 12em; font-size: 16px; }
+
+.outline-flashcards-footer {
+	flex-shrink: 0;
+	display: flex;
+	gap: 0.5em;
+	justify-content: center;
+	flex-wrap: nowrap;
+	padding: 0.75em 1em;
+	border-top: 1px solid var(--background-modifier-border);
+}
+.outline-flashcards-footer .outline-flashcards-reveal { flex: 1; max-width: 20em; }
+.outline-flashcards-actions { display: flex; gap: 0.4em; justify-content: stretch; flex: 1; min-width: 0; }
+.outline-flashcards-actions button,
+.outline-flashcards-footer > button { min-width: 0; height: auto; padding: 0.4em 0.5em; flex: 1; flex-direction: column; }
 .outline-flashcards-interval { font-size: var(--font-ui-smaller); color: var(--text-muted); }
 .outline-flashcards-grade.is-again { border-bottom: 2px solid var(--color-red); }
 .outline-flashcards-grade.is-hard { border-bottom: 2px solid var(--color-orange); }
 .outline-flashcards-grade.is-good { border-bottom: 2px solid var(--color-green); }
 .outline-flashcards-grade.is-easy { border-bottom: 2px solid var(--color-blue); }
+
+.outline-flashcards-edit-hint { font-size: var(--font-ui-smaller); color: var(--text-muted); margin-bottom: 0.5em; flex-shrink: 0; }
+.outline-flashcards-editor {
+	display: block;
+	width: 100%;
+	box-sizing: border-box;
+	flex: 1;
+	min-height: 10em;
+	resize: none;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-small);
+	line-height: 1.5;
+	tab-size: 4;
+}
+.is-mobile .outline-flashcards-editor { min-height: 12em; font-size: 16px; }
 .outline-flashcards-gone { color: var(--text-warning); text-align: center; }
-.outline-flashcards-done { text-align: center; padding: 1em 0; }
+.outline-flashcards-done { text-align: center; padding: 2em 0; margin: auto; }
+
 .outline-flashcards-badge:not(:empty) { position: absolute; top: 0; right: 0; min-width: 1.4em; padding: 0 0.3em; border-radius: 0.7em; font-size: 0.65em; line-height: 1.4em; text-align: center; background: var(--interactive-accent); color: var(--text-on-accent); pointer-events: none; }
 .side-dock-ribbon-action:has(.outline-flashcards-badge) { position: relative; }

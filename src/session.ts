@@ -91,3 +91,40 @@ export function keyAction(key: { key: string; modified: boolean; inEditable: boo
 		}
 	}
 }
+
+export type ReviewScope =
+	| { kind: "all"; tags: readonly string[] }
+	| { kind: "note"; basename: string };
+
+/** Title in the review header: the note's name, the tag filter, or 全ノート. */
+export function deckTitle(reviewScope: ReviewScope): string {
+	switch (reviewScope.kind) {
+		case "note":
+			return reviewScope.basename;
+		case "all":
+			return reviewScope.tags.length > 0 ? reviewScope.tags.join("、") : "全ノート";
+		default: {
+			const _exhaustive: never = reviewScope;
+			return _exhaustive;
+		}
+	}
+}
+
+/** The note path shown under the header, without a trailing .md. */
+export function noteCaption(path: string): string {
+	return path.replace(/\.md$/i, "");
+}
+
+/**
+ * Progress shown as n/N.
+ * n is ratings already saved in this session, plus the card on screen.
+ * N is n plus the cards waiting after it, including ones requeued for a
+ * learning step and ones added while editing. So N can grow mid-session.
+ * When nothing remains, n and N are both the number of ratings saved.
+ */
+export function sessionProgress(args: { reviewed: number; remaining: number }): { current: number; total: number } {
+	const reviewed = Math.max(0, args.reviewed);
+	const remaining = Math.max(0, args.remaining);
+	if (remaining === 0) return { current: reviewed, total: reviewed };
+	return { current: reviewed + 1, total: reviewed + remaining };
+}

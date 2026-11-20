@@ -18,6 +18,7 @@ import { type AppendResult, type BlockId, type Card, appendBlockId, blockIdsIn, 
 import { migrateLegacy, moveLegacyKeys, stateOf, unusedKeys, withReview } from "./records";
 import { writeSubtree } from "./edit-range";
 import { ReviewModal } from "./review-modal";
+import type { ReviewScope } from "./session";
 import { REVIEW_LOG_FILE, logEntry, logLine } from "./review-log";
 import { type Grade, buildQueue, dayKey, review } from "./schedule";
 
@@ -141,7 +142,10 @@ export default class OutlineFlashcards extends Plugin {
 			return;
 		}
 		this.activeReview?.forceClose();
-		this.activeReview = new ReviewModal(this.app, this, queue);
+		const reviewScope: ReviewScope = file
+			? { kind: "note", basename: file.basename }
+			: { kind: "all", tags: this.data.settings.tags };
+		this.activeReview = new ReviewModal(this.app, this, queue, reviewScope);
 		this.activeReview.open();
 	}
 

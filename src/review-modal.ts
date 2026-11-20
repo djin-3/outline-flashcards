@@ -1,12 +1,22 @@
-// The review screen: a modal over the current view, like Spaced Repetition.
+// The review screen: a fixed-size modal over the current view, like Spaced Repetition.
 // Editing a card (its line and everything nested under it) happens inside it.
-import { App, Component, MarkdownRenderer, Menu, Modal, Notice, TFile, setIcon } from "obsidian";
+import { App, Component, MarkdownRenderer, Modal, Notice, Platform, TFile, setIcon } from "obsidian";
 import type OutlineFlashcards from "./main";
 import type { Card, RecordKey } from "./parser";
 import { readSubtree } from "./edit-range";
 import { stateOf } from "./records";
 import { GRADES, type Grade, type Queue, isShortTerm, previewLabel } from "./schedule";
-import { type Phase, keyAction, keysOf, refreshQueue, relocate } from "./session";
+import {
+	type Phase,
+	type ReviewScope,
+	deckTitle,
+	keyAction,
+	keysOf,
+	noteCaption,
+	refreshQueue,
+	relocate,
+	sessionProgress,
+} from "./session";
 
 const GRADE_LABELS: Record<Grade, string> = {
 	again: "もう一回",
@@ -38,6 +48,7 @@ export class ReviewModal extends Modal {
 		app: App,
 		private readonly plugin: OutlineFlashcards,
 		queue: Queue,
+		private readonly reviewScope: ReviewScope,
 	) {
 		super(app);
 		this.queue = [...queue.due, ...queue.fresh];
@@ -47,6 +58,9 @@ export class ReviewModal extends Modal {
 
 	onOpen() {
 		this.modalEl.addClass("outline-flashcards-modal");
+		this.containerEl.addClass("outline-flashcards-overlay");
+		if (Platform.isPhone) this.containerEl.addClass("outline-flashcards-phone");
+		this.titleEl.hide();
 		// The modal's scope gets keys wherever focus is; typing in the editor is skipped.
 		const onKey = (event: KeyboardEvent): boolean => {
 			if (this.editing) return true;
@@ -58,35 +72,7 @@ export class ReviewModal extends Modal {
 			return false;
 		};
 		for (const key of [" ", "Enter", "1", "2", "3", "4"]) this.scope.register([], key, onKey);
-		this.addMoreButton();
 		this.render();
-	}
-
-	/**
-	 * A ⋮ button just left of the modal's X, opening a menu with 編集. CSS places
-	 * it for Obsidian's default X; once laid out it is aligned to the real X.
-	 */
-	private addMoreButton() {
-		const more = this.modalEl.createDiv({ cls: "clickable-icon outline-flashcards-more", attr: { "aria-label": "メニュー" } });
-		setIcon(more, "more-vertical");
-		more.addEventListener("click", (event) => {
-			const menu = new Menu();
-			menu.addItem((item) =>
-				item
-					.setTitle("編集")
-					.setIcon("pencil")
-					.setDisabled(!this.canEdit())
-					.onClick(() => void this.startEdit()),
-			);
-			menu.showAtMouseEvent(event);
-		});
-		const x = this.modalEl.querySelector<HTMLElement>(".modal-close-button");
-		window.requestAnimationFrame(() => {
-			if (!x || x.offsetParent !== this.modalEl || x.offsetWidth === 0) return;
-			const gap = 4;
-			more.style.top = `${x.offsetTop + (x.offsetHeight - more.offsetHeight) / 2}px`;
-			more.style.right = `${this.modalEl.clientWidth - x.offsetLeft + gap}px`;
-		});
 	}
 
 	private canEdit(): boolean {
@@ -231,42 +217,45 @@ export class ReviewModal extends Modal {
 	private render() {
 		const el = this.contentEl;
 		el.empty();
+		el.addClass("outline-flashcards-layout");
 		this.renderer?.unload();
 		this.renderer = null;
-		const box = el.createDiv({ cls: "outline-flashcards-card" });
+		this.renderHeader(el);
+
+		const body = el.createDiv({ cls: "outline-flashcards-body" });
 		const card = this.queue[0];
-		const actions = () => box.createDiv({ cls: "outline-flashcards-actions" });
 		if (this.phase === "done" || !card) {
-			box.createEl("p", { cls: "outline-flashcards-done", text: `おつかれさま。${this.reviewed} 回復習しました。` });
+			body.createEl("p", { cls: "outline-flashcards-done", text: `おつかれさま。${this.reviewed} 回復習しました。` });
 			return;
 		}
-		box.createDiv({ cls: "outline-flashcards-meta", text: `残り ${this.queue.length} 枚 · ${card.path}` });
+
+		body.createDiv({ cls: "outline-flashcards-note", text: noteCaption(card.path) });
 
 		if (this.editing) {
-			this.renderEditor(box, this.editing);
+			this.renderEditor(body, this.addFooter(el), this.editing);
 			return;
 		}
 		if (this.phase === "gone") {
-			box.createEl("p", { cls: "outline-flashcards-gone", text: "このカードはノートからなくなりました。" });
-			const row = actions();
-			row.createEl("button", { text: "次へ", cls: "mod-cta" }).addEventListener("click", () => this.next());
+			body.createEl("p", { cls: "outline-flashcards-gone", text: "このカードはノートからなくなりました。" });
+			const footer = this.addFooter(el);
+			footer.createEl("button", { text: "次へ", cls: "mod-cta" }).addEventListener("click", () => this.next());
 			return;
 		}
 
 		const renderer = new Component();
 		renderer.load();
 		this.renderer = renderer;
-		const question = box.createDiv({ cls: "outline-flashcards-question" });
+		const question = body.createDiv({ cls: "outline-flashcards-question" });
 		void MarkdownRenderer.render(this.app, card.question, question, card.path, renderer);
-		const row = actions();
+		const footer = this.addFooter(el);
 		if (this.phase === "question") {
-			row.createEl("button", { text: "答えを見る", cls: "mod-cta" }).addEventListener("click", () => this.setPhase("answer"));
+			footer.createEl("button", { text: "答えを見る", cls: "mod-cta outline-flashcards-reveal" }).addEventListener("click", () => this.setPhase("answer"));
 		} else {
-			const answer = box.createDiv({ cls: "outline-flashcards-answer" });
-			box.insertBefore(answer, row);
+			const answer = body.createDiv({ cls: "outline-flashcards-answer" });
 			void MarkdownRenderer.render(this.app, card.answer, answer, card.path, renderer);
 			const now = Date.now();
 			const prev = stateOf(card, this.plugin.data.states);
+			const row = footer.createDiv({ cls: "outline-flashcards-actions" });
 			for (const grade of GRADES) {
 				const btn = row.createEl("button", { cls: `outline-flashcards-grade is-${grade}` });
 				btn.createDiv({ text: GRADE_LABELS[grade] });
@@ -276,11 +265,32 @@ export class ReviewModal extends Modal {
 		}
 	}
 
-	private renderEditor(box: HTMLElement, editing: Editing) {
-		box.createDiv({ cls: "outline-flashcards-edit-hint", text: "このカードの行と、その下の階層を直せます。行末の ^ で始まる ID は消さないでください。" });
-		const area = box.createEl("textarea", { cls: "outline-flashcards-editor", attr: { spellcheck: "false" } });
+	private addFooter(el: HTMLElement): HTMLElement {
+		return el.createDiv({ cls: "outline-flashcards-footer" });
+	}
+
+	private renderHeader(el: HTMLElement) {
+		const header = el.createDiv({ cls: "outline-flashcards-header" });
+		const edit = header.createDiv({ cls: "clickable-icon outline-flashcards-edit", attr: { "aria-label": "編集" } });
+		setIcon(edit, "pencil");
+		if (this.canEdit()) edit.addEventListener("click", () => void this.startEdit());
+		else edit.addClass("is-disabled");
+
+		const status = header.createDiv({ cls: "outline-flashcards-status" });
+		status.createSpan({ cls: "outline-flashcards-deck", text: deckTitle(this.reviewScope) });
+		const remaining = this.phase === "done" || this.queue.length === 0 ? 0 : this.queue.length;
+		const { current, total } = sessionProgress({ reviewed: this.reviewed, remaining });
+		status.createSpan({ cls: "outline-flashcards-progress", text: `${current}/${total}` });
+
+		const closeBtn = header.createDiv({ cls: "clickable-icon outline-flashcards-close", attr: { "aria-label": "閉じる" } });
+		setIcon(closeBtn, "x");
+		closeBtn.addEventListener("click", () => this.close());
+	}
+
+	private renderEditor(body: HTMLElement, footer: HTMLElement, editing: Editing) {
+		body.createDiv({ cls: "outline-flashcards-edit-hint", text: "このカードの行と、その下の階層を直せます。行末の ^ で始まる ID は消さないでください。" });
+		const area = body.createEl("textarea", { cls: "outline-flashcards-editor", attr: { spellcheck: "false" } });
 		area.value = editing.draft;
-		area.rows = Math.min(20, Math.max(6, editing.draft.split("\n").length + 2));
 		area.addEventListener("input", () => (editing.draft = area.value));
 		area.addEventListener("keydown", (event) => {
 			// Tab indents instead of leaving the box, so children can be nested.
@@ -298,9 +308,8 @@ export class ReviewModal extends Modal {
 			}
 			editing.draft = area.value;
 		});
-		const row = box.createDiv({ cls: "outline-flashcards-actions" });
-		row.createEl("button", { text: "保存", cls: "mod-cta" }).addEventListener("click", () => void this.saveEdit());
-		row.createEl("button", { text: "キャンセル" }).addEventListener("click", () => this.cancelEdit());
+		footer.createEl("button", { text: "保存", cls: "mod-cta" }).addEventListener("click", () => void this.saveEdit());
+		footer.createEl("button", { text: "キャンセル" }).addEventListener("click", () => this.cancelEdit());
 		area.focus();
 	}
 }
