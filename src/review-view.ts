@@ -31,6 +31,8 @@ export class ReviewView extends ItemView {
 	private busy = false;
 	private renderer: Component | null = null;
 	private editLeaf: WorkspaceLeaf | null = null;
+	/** The "back to review" button added to the edit note's header. */
+	private backButton: { view: MarkdownView; el: HTMLElement } | null = null;
 
 	constructor(
 		leaf: WorkspaceLeaf,
@@ -74,7 +76,24 @@ export class ReviewView extends ItemView {
 		this.queue = [];
 		this.phase = "done";
 		this.renderer?.unload();
+		this.backButton?.el.remove();
+		this.backButton = null;
 		void this.plugin.refreshBadge();
+	}
+
+	/** Brings the review tab to the front (on mobile the edit note covers it). */
+	async reveal() {
+		await this.app.workspace.revealLeaf(this.leaf);
+		this.app.workspace.setActiveLeaf(this.leaf, { focus: true });
+		this.contentEl.focus();
+	}
+
+	/** Puts a "back to review" button in the edit note's header, once per view. */
+	private addBackButton(view: MarkdownView) {
+		if (this.backButton?.view === view && this.backButton.el.isConnected) return;
+		this.backButton?.el.remove();
+		const el = view.addAction("layers", "フラッシュカード復習に戻る", () => void this.reveal());
+		this.backButton = { view, el };
 	}
 
 	start(queue: Queue) {
@@ -163,6 +182,7 @@ export class ReviewView extends ItemView {
 			const leaf = this.editorLeaf();
 			await leaf.openFile(file, { active: true, state: { mode: "source" }, eState: { line: target.line } });
 			if (leaf.view instanceof MarkdownView) {
+				this.addBackButton(leaf.view);
 				const editor = leaf.view.editor;
 				const line = Math.min(target.line, editor.lastLine());
 				const end = { line, ch: editor.getLine(line).length };
@@ -192,24 +212,27 @@ export class ReviewView extends ItemView {
 		this.renderer = null;
 		const box = el.createDiv({ cls: "outline-flashcards-card" });
 		const card = this.queue[0];
+		const actions = (parent: HTMLElement) => parent.createDiv({ cls: "outline-flashcards-actions" });
 		if (!this.started) {
 			box.createEl("p", { cls: "outline-flashcards-done", text: "コマンド「全ノートを復習」か「このノートのカードを復習」で始めてください。" });
+			this.closeButton(actions(box));
 			return;
 		}
 		if (this.phase === "done" || !card) {
 			box.createEl("p", { cls: "outline-flashcards-done", text: `おつかれさま。${this.reviewed} 回復習しました。` });
+			this.closeButton(actions(box));
 			return;
 		}
 		const renderer = new Component();
 		renderer.load();
 		this.renderer = renderer;
 		box.createDiv({ cls: "outline-flashcards-meta", text: `残り ${this.queue.length} 枚 · ${card.path}` });
-		const actions = (parent: HTMLElement) => parent.createDiv({ cls: "outline-flashcards-actions" });
 
 		if (this.phase === "gone") {
 			box.createEl("p", { cls: "outline-flashcards-gone", text: "このカードはノートからなくなりました。" });
 			const row = actions(box);
 			row.createEl("button", { text: "次へ", cls: "mod-cta" }).addEventListener("click", () => this.next());
+			this.closeButton(row);
 			return;
 		}
 
@@ -239,5 +262,13 @@ export class ReviewView extends ItemView {
 		editRow
 			.createEl("button", { text: "編集", cls: "outline-flashcards-edit", attr: { "aria-label": "このカードのノートを横で開いて編集" } })
 			.addEventListener("click", () => void this.edit());
+		this.closeButton(editRow);
+	}
+
+	/** Ends the review by closing this tab; ratings are already saved. */
+	private closeButton(parent: HTMLElement) {
+		parent
+			.createEl("button", { text: "復習を終える", cls: "outline-flashcards-close" })
+			.addEventListener("click", () => this.leaf.detach());
 	}
 }

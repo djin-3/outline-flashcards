@@ -62,6 +62,16 @@ export default class OutlineFlashcards extends Plugin {
 			},
 		});
 		this.addCommand({
+			id: "back-to-review",
+			name: "復習画面に戻る",
+			checkCallback: (checking) => {
+				const view = this.app.workspace.getLeavesOfType(VIEW_TYPE)[0]?.view;
+				if (!(view instanceof ReviewView)) return false;
+				if (!checking) void view.reveal();
+				return true;
+			},
+		});
+		this.addCommand({
 			id: "clean-unused-records",
 			name: "使われていない記録を掃除",
 			callback: () => void this.cleanUnusedRecords(),
