@@ -1,12 +1,17 @@
-/* Default close X and title are hidden: the header draws its own X so the
-   three-part row (edit, deck + progress, close) can be a simple grid.
-   Aligning to the absolutely positioned .modal-close-button was fragile. */
-.outline-flashcards-modal .modal-close-button,
-.outline-flashcards-modal .modal-title { display: none; }
+/* Size rules use .modal-container + overlay class + .modal + our class
+   (specificity 0,4,0) so app, mobile (.is-mobile .modal) and theme rules on
+   .modal / .modal-content cannot shrink the dialog. 0.7.0 used a single class
+   (0,1,0), which lost and left the dialog at content height.
+   The default close X is removed in onOpen; this rule is only a fallback. */
+.modal-container.outline-flashcards-overlay .modal.outline-flashcards-modal .modal-close-button,
+.modal-container.outline-flashcards-overlay .modal.outline-flashcards-modal .modal-header,
+.modal-container.outline-flashcards-overlay .modal.outline-flashcards-modal .modal-title { display: none; }
 
-.outline-flashcards-modal {
-	width: min(92vw, 900px);
+.modal-container.outline-flashcards-overlay .modal.outline-flashcards-modal {
+	width: min(92vw, 960px);
 	height: 88vh;
+	height: 88dvh;
+	min-height: min(88vh, 480px);
 	max-width: none;
 	max-height: none;
 	overflow: hidden;
@@ -14,43 +19,48 @@
 	flex-direction: column;
 	padding: 0;
 }
-.outline-flashcards-modal .modal-content {
-	flex: 1;
+.modal-container.outline-flashcards-overlay .modal.outline-flashcards-modal > .modal-content {
+	flex: 1 1 auto;
 	min-height: 0;
 	height: auto;
 	max-height: none;
 	overflow: hidden;
 	padding: 0;
+	margin: 0;
 	display: flex;
 	flex-direction: column;
 }
 
-/* Phone and narrow windows: almost full, with a visible margin so it still
-   reads as a floating modal. Padding lives on the overlay, not the dialog. */
-.outline-flashcards-overlay.outline-flashcards-phone,
-.is-phone .outline-flashcards-overlay {
-	padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+/* Phone and narrow windows: almost full, with a small margin (plus safe area)
+   so it still reads as a floating dialog. Padding lives on the overlay. */
+.modal-container.outline-flashcards-overlay.outline-flashcards-phone,
+.is-phone .modal-container.outline-flashcards-overlay {
+	padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+	box-sizing: border-box;
 	align-items: stretch;
 	justify-content: stretch;
 }
-.outline-flashcards-phone .outline-flashcards-modal,
-.is-phone .outline-flashcards-modal {
+.modal-container.outline-flashcards-overlay.outline-flashcards-phone .modal.outline-flashcards-modal,
+.is-phone .modal-container.outline-flashcards-overlay .modal.outline-flashcards-modal {
 	width: 100%;
 	height: 100%;
+	min-height: 0;
 	max-width: none;
 	max-height: none;
 	margin: 0;
 	border-radius: var(--radius-l);
 }
 @media (max-width: 600px) {
-	.outline-flashcards-overlay:not(.outline-flashcards-phone) {
-		padding: 12px;
+	.modal-container.outline-flashcards-overlay:not(.outline-flashcards-phone) {
+		padding: 8px;
+		box-sizing: border-box;
 		align-items: stretch;
 		justify-content: stretch;
 	}
-	.outline-flashcards-overlay:not(.outline-flashcards-phone) .outline-flashcards-modal {
+	.modal-container.outline-flashcards-overlay:not(.outline-flashcards-phone) .modal.outline-flashcards-modal {
 		width: 100%;
 		height: 100%;
+		min-height: 0;
 		max-width: none;
 		max-height: none;
 	}
@@ -70,7 +80,7 @@
 	align-items: center;
 	flex-shrink: 0;
 	gap: 0.25em;
-	padding: 0.4em 0.5em;
+	padding: 0.6em 0.75em;
 	border-bottom: 1px solid var(--background-modifier-border);
 }
 .outline-flashcards-status {
@@ -101,18 +111,20 @@
 	flex: 1;
 	min-height: 0;
 	overflow: auto;
-	padding: 0.9em 1.1em 1em;
+	padding: 1.25em 1.75em 1.5em;
+	line-height: 1.6;
 	display: flex;
 	flex-direction: column;
 }
+.is-phone .outline-flashcards-body { padding: 1em 1.1em 1.25em; }
 .outline-flashcards-note {
 	font-size: var(--font-ui-smaller);
 	color: var(--text-faint, var(--text-muted));
-	margin-bottom: 0.6em;
+	margin-bottom: 0.9em;
 	word-break: break-all;
 }
-.outline-flashcards-question { font-size: 1.05em; }
-.outline-flashcards-answer { margin-top: 1em; padding-top: 1em; border-top: 1px solid var(--background-modifier-border); }
+.outline-flashcards-question { font-size: 1.1em; }
+.outline-flashcards-answer { margin-top: 1.5em; padding-top: 1.25em; border-top: 1px solid var(--background-modifier-border); }
 
 .outline-flashcards-footer {
 	flex-shrink: 0;
@@ -120,7 +132,7 @@
 	gap: 0.5em;
 	justify-content: center;
 	flex-wrap: nowrap;
-	padding: 0.75em 1em;
+	padding: 0.85em 1.25em;
 	border-top: 1px solid var(--background-modifier-border);
 }
 .outline-flashcards-footer .outline-flashcards-reveal { flex: 1; max-width: 20em; }

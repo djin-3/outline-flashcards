@@ -61,6 +61,12 @@ export class ReviewModal extends Modal {
 		this.containerEl.addClass("outline-flashcards-overlay");
 		if (Platform.isPhone) this.containerEl.addClass("outline-flashcards-phone");
 		this.titleEl.hide();
+		// Obsidian's own X ignored our display:none in real use and sat on top of
+		// the header X. Remove it from the DOM so only the header X (which routes
+		// through close() and its unsaved-edit guard) exists.
+		this.modalEl.querySelectorAll(".modal-close-button").forEach((btn) => btn.remove());
+		// Newer Obsidian wraps the title in .modal-header, which keeps its padding.
+		this.modalEl.querySelectorAll<HTMLElement>(".modal-header").forEach((h) => h.hide());
 		// The modal's scope gets keys wherever focus is; typing in the editor is skipped.
 		const onKey = (event: KeyboardEvent): boolean => {
 			if (this.editing) return true;
