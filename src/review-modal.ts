@@ -1,6 +1,6 @@
 // The review screen: a modal over the current view, like Spaced Repetition.
 // Editing a card (its line and everything nested under it) happens inside it.
-import { App, Component, MarkdownRenderer, Modal, Notice, TFile } from "obsidian";
+import { App, Component, MarkdownRenderer, Menu, Modal, Notice, TFile, setIcon } from "obsidian";
 import type OutlineFlashcards from "./main";
 import type { Card, RecordKey } from "./parser";
 import { readSubtree } from "./edit-range";
@@ -58,10 +58,42 @@ export class ReviewModal extends Modal {
 			return false;
 		};
 		for (const key of [" ", "Enter", "1", "2", "3", "4"]) this.scope.register([], key, onKey);
+		this.addMoreButton();
 		this.render();
 	}
 
-	/** Esc, the X, a click outside, or 復習を終える. Unsaved edits block it. */
+	/**
+	 * A ⋮ button just left of the modal's X, opening a menu with 編集. CSS places
+	 * it for Obsidian's default X; once laid out it is aligned to the real X.
+	 */
+	private addMoreButton() {
+		const more = this.modalEl.createDiv({ cls: "clickable-icon outline-flashcards-more", attr: { "aria-label": "メニュー" } });
+		setIcon(more, "more-vertical");
+		more.addEventListener("click", (event) => {
+			const menu = new Menu();
+			menu.addItem((item) =>
+				item
+					.setTitle("編集")
+					.setIcon("pencil")
+					.setDisabled(!this.canEdit())
+					.onClick(() => void this.startEdit()),
+			);
+			menu.showAtMouseEvent(event);
+		});
+		const x = this.modalEl.querySelector<HTMLElement>(".modal-close-button");
+		window.requestAnimationFrame(() => {
+			if (!x || x.offsetParent !== this.modalEl || x.offsetWidth === 0) return;
+			const gap = 4;
+			more.style.top = `${x.offsetTop + (x.offsetHeight - more.offsetHeight) / 2}px`;
+			more.style.right = `${this.modalEl.clientWidth - x.offsetLeft + gap}px`;
+		});
+	}
+
+	private canEdit(): boolean {
+		return !this.busy && this.editing === null && this.queue[0] !== undefined && (this.phase === "question" || this.phase === "answer");
+	}
+
+	/** Esc, the X, or a click outside. Unsaved edits block it. */
 	close() {
 		if (this.editing && this.editing.draft !== this.editing.shown) {
 			new Notice("Outline Flashcards: 編集中の内容があります。「保存」か「キャンセル」を押してから閉じてください");
@@ -138,7 +170,7 @@ export class ReviewModal extends Modal {
 	/** Opens the in-modal editor on the card's line and its subtree. */
 	private async startEdit() {
 		const card = this.queue[0];
-		if (this.busy || !card || (this.phase !== "question" && this.phase !== "answer")) return;
+		if (!card || !this.canEdit()) return;
 		this.busy = true;
 		try {
 			let target = card;
@@ -205,7 +237,6 @@ export class ReviewModal extends Modal {
 		const actions = () => box.createDiv({ cls: "outline-flashcards-actions" });
 		if (this.phase === "done" || !card) {
 			box.createEl("p", { cls: "outline-flashcards-done", text: `おつかれさま。${this.reviewed} 回復習しました。` });
-			this.closeButton(actions());
 			return;
 		}
 		box.createDiv({ cls: "outline-flashcards-meta", text: `残り ${this.queue.length} 枚 · ${card.path}` });
@@ -218,7 +249,6 @@ export class ReviewModal extends Modal {
 			box.createEl("p", { cls: "outline-flashcards-gone", text: "このカードはノートからなくなりました。" });
 			const row = actions();
 			row.createEl("button", { text: "次へ", cls: "mod-cta" }).addEventListener("click", () => this.next());
-			this.closeButton(row);
 			return;
 		}
 
@@ -243,12 +273,6 @@ export class ReviewModal extends Modal {
 				btn.addEventListener("click", () => void this.grade(grade));
 			}
 		}
-		const editRow = actions();
-		editRow.addClass("outline-flashcards-edit-row");
-		editRow
-			.createEl("button", { text: "編集", cls: "outline-flashcards-edit", attr: { "aria-label": "このカードと下の階層をここで編集" } })
-			.addEventListener("click", () => void this.startEdit());
-		this.closeButton(editRow);
 	}
 
 	private renderEditor(box: HTMLElement, editing: Editing) {
@@ -277,10 +301,5 @@ export class ReviewModal extends Modal {
 		row.createEl("button", { text: "保存", cls: "mod-cta" }).addEventListener("click", () => void this.saveEdit());
 		row.createEl("button", { text: "キャンセル" }).addEventListener("click", () => this.cancelEdit());
 		area.focus();
-	}
-
-	/** Ends the review by closing the modal; ratings are already saved. */
-	private closeButton(parent: HTMLElement) {
-		parent.createEl("button", { text: "復習を終える", cls: "outline-flashcards-close" }).addEventListener("click", () => this.close());
 	}
 }
