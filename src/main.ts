@@ -242,8 +242,9 @@ export default class OutlineFlashcards extends Plugin {
 	 * record onto it. The only write this plugin makes to notes.
 	 */
 	async assignBlockId(card: Card): Promise<{ kind: "ok"; card: Card } | { kind: "failed"; why: string }> {
-		const written = await this.writeBlockId(card);
-		if (typeof written === "string") return { kind: "failed", why: written };
+		const r = await this.writeBlockId(card);
+		if (r.kind === "failed") return r;
+		const written = r.blockId;
 		const migrated = migrateLegacy(this.data.states, card, written);
 		if (migrated) {
 			this.data.states = migrated;
@@ -256,11 +257,11 @@ export default class OutlineFlashcards extends Plugin {
 	 * Appends ` ^id` to the card's line with vault.process. Only that line end
 	 * changes. Returns the id, or why it could not be written.
 	 */
-	private async writeBlockId(card: Card): Promise<BlockId | string> {
+	private async writeBlockId(card: Card): Promise<{ kind: "ok"; blockId: BlockId } | { kind: "failed"; why: string }> {
 		const seen: { content: string | null; error: unknown } = { content: null, error: null };
 		const fail = (why: string) => {
 			void this.logError({ where: "blockId", why, card, content: seen.content, error: seen.error });
-			return why;
+			return { kind: "failed" as const, why };
 		};
 		const file = this.app.vault.getAbstractFileByPath(card.path);
 		if (!(file instanceof TFile)) return fail("ノートが見つからない");
@@ -288,7 +289,7 @@ export default class OutlineFlashcards extends Plugin {
 		switch (result?.kind) {
 			case "added":
 			case "existing":
-				return result.blockId;
+				return { kind: "ok", blockId: result.blockId };
 			case "ambiguous":
 				return fail("同じ問題文の行が複数あって特定できなかった");
 			case "notFound":
