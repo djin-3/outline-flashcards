@@ -1,7 +1,10 @@
-// Parse-time benchmark on synthetic notes. Run: npm run bench
+// Parse and scheduling benchmark on synthetic notes. Run: npm run bench (bundled by esbuild first).
 // Each note: 10 groups × (1 parent card with empty answer + 4 child cards) = 50 cards,
 // half with block ids, plus prose, a comment and a code block.
+import { parseData } from "../src/data.ts";
 import { appendBlockId, dedupeAcrossNotes, parseCards, type Card } from "../src/parser.ts";
+import type { States } from "../src/records.ts";
+import { GRADES, buildQueue, previewLabel, review } from "../src/schedule.ts";
 
 function note(n: number): string {
 	const out = ["---", "tags: [flashcards]", "---", `# ノート ${n}`, "", "説明の段落。".repeat(5), ""];
@@ -48,6 +51,49 @@ function run(noteCount: number, rounds: number) {
 	);
 }
 
+function time(rounds: number, f: () => void): number {
+	const ts: number[] = [];
+	for (let r = 0; r < rounds; r++) {
+		const t0 = performance.now();
+		f();
+		ts.push(performance.now() - t0);
+	}
+	return median(ts);
+}
+
+/** 10k cards: every other card has an SM-2 record from 0.5 (half due now), the rest are new. */
+function runScheduling() {
+	const now = new Date(2026, 10, 20, 12, 0).getTime();
+	const DAY = 86_400_000;
+	const cards = dedupeAcrossNotes(new Map(Array.from({ length: 200 }, (_, i) => [`dir/n${i}.md`, parseCards(`dir/n${i}.md`, note(i))] as const)));
+	const sm2: Record<string, unknown> = {};
+	cards.forEach((c, i) => {
+		if (i % 2 === 0) sm2[c.key] = { due: now + ((i % 7) - 3) * DAY, interval: 1 + (i % 30), ease: 1.3 + (i % 15) / 10, reps: 1 + (i % 5), lapses: i % 3 };
+	});
+	const migrateMs = time(10, () => parseData({ version: 2, states: sm2 }));
+	const data = parseData({ version: 2, states: sm2 });
+	const v3json = JSON.stringify(data);
+	const v3 = JSON.parse(v3json);
+	const loadV3Ms = time(10, () => parseData(v3));
+	const states: States = data.states;
+	let queued = 0;
+	const queueMs = time(20, () => {
+		const q = buildQueue(cards, states, now, 20);
+		queued = q.due.length + q.fresh.length;
+	});
+	const recorded = cards.filter((c) => states[c.key]);
+	const t0 = performance.now();
+	for (const c of recorded) review(states[c.key], "good", now);
+	const reviewUs = ((performance.now() - t0) / recorded.length) * 1000;
+	const t1 = performance.now();
+	for (const c of recorded.slice(0, 1000)) for (const g of GRADES) previewLabel(states[c.key], g, now);
+	const previewUs = ((performance.now() - t1) / 1000) * 1000;
+	console.log(
+		`scheduling: ${cards.length} cards, ${recorded.length} records | load+migrate SM-2 median ${migrateMs.toFixed(1)} ms | load v3 median ${loadV3Ms.toFixed(1)} ms | v3 data.json ${(v3json.length / 1024).toFixed(0)} KiB vs SM-2 ${(JSON.stringify({ states: sm2 }).length / 1024).toFixed(0)} KiB | buildQueue median ${queueMs.toFixed(2)} ms (${queued} queued) | review() ${reviewUs.toFixed(1)} µs/card | 4 button previews ${previewUs.toFixed(1)} µs/card`,
+	);
+}
+
 console.log(`node ${process.version}, ${process.platform}/${process.arch}`);
 run(50, 20);
 run(200, 10);
+runScheduling();

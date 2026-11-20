@@ -1,6 +1,6 @@
 {
 	"name": "outline-flashcards",
-	"version": "0.5.1",
+	"version": "0.6.0",
 	"description": "Obsidian plugin: outline (bullet list) flashcards with spaced repetition",
 	"main": "main.js",
 	"type": "module",
@@ -9,7 +9,7 @@
 		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
 		"test": "vitest run",
 		"release": "npm run build && node scripts/release.mjs",
-		"bench": "node scripts/bench.ts"
+		"bench": "esbuild scripts/bench.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/bench.mjs --log-level=warning && node node_modules/.cache/bench.mjs"
 	},
 	"license": "0-BSD",
 	"devDependencies": {
@@ -18,5 +18,8 @@
 		"obsidian": "latest",
 		"typescript": "^5.8.3",
 		"vitest": "^3.2.4"
+	},
+	"dependencies": {
+		"ts-fsrs": "5.4.2"
 	}
 }

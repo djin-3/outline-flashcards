@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { type Card, parseCards } from "../src/parser";
 import { keyAction, keysOf, refreshQueue, relocate } from "../src/session";
 import type { States } from "../src/records";
+import { fromSm2 } from "../src/schedule";
 
 const NOTE = "n.md";
-const S = { due: 0, interval: 1, ease: 2.5, reps: 1, lapses: 0 };
+const S = fromSm2({ due: 0, interval: 1, ease: 2.5, reps: 1, lapses: 0 });
 const parse = (src: string, path = NOTE) => parseCards(path, src);
 const q = (cards: readonly Card[]) => cards.map((c) => c.question);
 

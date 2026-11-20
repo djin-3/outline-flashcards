@@ -8,6 +8,7 @@ import {
 	TAbstractFile,
 	TFile,
 	debounce,
+	normalizePath,
 	getAllTags,
 } from "obsidian";
 import { CardIndex } from "./card-index";
@@ -17,6 +18,7 @@ import { type AppendResult, type BlockId, type Card, appendBlockId, blockIdsIn, 
 import { migrateLegacy, moveLegacyKeys, stateOf, unusedKeys, withReview } from "./records";
 import { writeSubtree } from "./edit-range";
 import { ReviewModal } from "./review-modal";
+import { REVIEW_LOG_FILE, logEntry, logLine } from "./review-log";
 import { type Grade, buildQueue, dayKey, review } from "./schedule";
 
 /** Thrown inside vault.process to leave the note untouched. */
@@ -174,7 +176,22 @@ export default class OutlineFlashcards extends Plugin {
 		}
 		this.data.states = withReview(this.data.states, rated, rated.blockId, review(prev, grade, now));
 		await this.save();
+		await this.appendLog(logLine(logEntry({ key: rated.key, at: now, grade, before: prev?.state ?? 0 })));
 		return rated;
+	}
+
+	/** Appends to review-log.jsonl. A failure only warns: the rating is already in data.json. */
+	private async appendLog(line: string) {
+		const dir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
+		const path = normalizePath(`${dir}/${REVIEW_LOG_FILE}`);
+		const { adapter } = this.app.vault;
+		try {
+			if (await adapter.exists(path)) await adapter.append(path, line);
+			else await adapter.write(path, line);
+		} catch (error) {
+			console.error(`Outline Flashcards: failed to append to ${path}`, error);
+			new Notice("Outline Flashcards: 復習ログを書けませんでした（評価は保存済み）");
+		}
 	}
 
 	/**

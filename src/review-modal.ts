@@ -5,7 +5,7 @@ import type OutlineFlashcards from "./main";
 import type { Card, RecordKey } from "./parser";
 import { readSubtree } from "./edit-range";
 import { stateOf } from "./records";
-import { GRADES, type Grade, type Queue, previewLabel } from "./schedule";
+import { GRADES, type Grade, type Queue, isShortTerm, previewLabel } from "./schedule";
 import { type Phase, keyAction, keysOf, refreshQueue, relocate } from "./session";
 
 const GRADE_LABELS: Record<Grade, string> = {
@@ -158,8 +158,9 @@ export class ReviewModal extends Modal {
 			if (saved) {
 				this.reviewed++;
 				keysOf(saved).forEach((k) => this.seen.add(k));
-				// "Again" cards come back later in the same session.
-				if (grade === "again") this.queue.push(saved);
+				// Cards still in FSRS (re)learning steps (always after もう一回) come back this session.
+				const next = stateOf(saved, this.plugin.data.states);
+				if (next && isShortTerm(next)) this.queue.push(saved);
 			}
 		} finally {
 			this.busy = false;

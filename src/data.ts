@@ -2,15 +2,16 @@
 import { parseFolderList, parseTagList, type NoteFilter } from "./filter";
 import { DEFAULT_MARKER } from "./parser";
 import { type States, isRecordKey } from "./records";
-import type { ReviewState } from "./schedule";
+import { type ReviewState, fromSm2, parseFsrsState } from "./schedule";
 
 export type Settings = NoteFilter & { newPerDay: number; marker: string };
 
 /**
  * 1 = 0.1–0.2 (no field; keys are legacy `path#hash`).
- * 2 = 0.3+ (keys are block ids, legacy keys until migrated).
+ * 2 = 0.3–0.5 (keys are block ids, legacy keys until migrated; SM-2 states).
+ * 3 = 0.6+ (FSRS states).
  */
-export const DATA_VERSION = 2;
+export const DATA_VERSION = 3;
 
 export type PluginData = {
 	version: typeof DATA_VERSION;
@@ -39,15 +40,17 @@ function strings(value: unknown): string[] {
 	return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 }
 
+/** A v3 FSRS state, or an SM-2 state (v1/v2) converted to FSRS. */
 function parseState(value: unknown): ReviewState | null {
 	if (!isRecord(value)) return null;
+	if ("stability" in value) return parseFsrsState(value);
 	const due = num(value.due);
 	const interval = num(value.interval);
 	const ease = num(value.ease);
 	const reps = num(value.reps);
 	const lapses = num(value.lapses);
 	if (due === null || interval === null || ease === null || reps === null || lapses === null) return null;
-	return { due, interval, ease, reps, lapses };
+	return fromSm2({ due, interval, ease, reps, lapses });
 }
 
 /** Parses raw data.json; anything malformed falls back to defaults or is dropped. */
@@ -55,7 +58,7 @@ export function parseData(raw: unknown): PluginData {
 	const data = isRecord(raw) ? raw : {};
 	const settings = isRecord(data.settings) ? data.settings : {};
 	const newPerDay = num(settings.newPerDay);
-	// Version 1 data has the same shape with only legacy keys, so one parse reads both.
+	// Versions are told apart per state by shape, so v1, v2 and v3 share one parse.
 	const states: States = {};
 	if (isRecord(data.states)) {
 		for (const [key, value] of Object.entries(data.states)) {

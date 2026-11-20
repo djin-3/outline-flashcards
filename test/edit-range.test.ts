@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readSubtree, subtreeSpan, writeSubtree } from "../src/edit-range";
 import { type Card, parseCards } from "../src/parser";
+import { fromSm2 } from "../src/schedule";
 import { refreshQueue } from "../src/session";
 
 const M = ";;";
@@ -126,7 +127,7 @@ describe("a saved edit flows back into the session", () => {
 		const r = writeSubtree({ content: note, card: c, marker: M, shown: open(note, c), edited: "- 日本の首都は？ ;; 東京 ^tky001\n  - 子 ;; 答え" });
 		if (r.kind !== "saved") throw new Error(r.kind);
 		const after = parseCards("n.md", r.content, M);
-		const q = refreshQueue({ queue: [c], path: "n.md", noteCards: after, seen: new Set([c.key]), states: { [c.key]: { due: 0, interval: 1, ease: 2.5, reps: 1, lapses: 0 } }, newRemaining: 5 });
+		const q = refreshQueue({ queue: [c], path: "n.md", noteCards: after, seen: new Set([c.key]), states: { [c.key]: fromSm2({ due: 0, interval: 1, ease: 2.5, reps: 1, lapses: 0 }) }, newRemaining: 5 });
 		expect(q.currentGone).toBe(false);
 		expect(q.queue.map((x) => x.question)).toEqual(["日本の首都は？", "子", "別"]);
 	});

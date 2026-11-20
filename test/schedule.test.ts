@@ -1,49 +1,117 @@
 import { describe, expect, it } from "vitest";
 import { parseData } from "../src/data";
 import { parseCards } from "../src/parser";
-import { buildQueue, review } from "../src/schedule";
+import { logEntry, logLine } from "../src/review-log";
+import { type ReviewState, GRADES, buildQueue, fromSm2, isShortTerm, previewLabel, review } from "../src/schedule";
 
 const NOW = new Date(2026, 10, 19, 12, 0).getTime();
+const MIN = 60_000;
 const DAY = 86_400_000;
+const midnight = (t: number) => new Date(t).getHours() === 0 && new Date(t).getMinutes() === 0;
 
-describe("review", () => {
-	it("grows intervals on good and resets on again", () => {
-		const s1 = review(undefined, "good", NOW);
-		const s2 = review(s1, "good", NOW);
-		const s3 = review(s2, "good", NOW);
-		expect([s1.interval, s2.interval, s3.interval]).toEqual([1, 3, 8]);
-		const lapse = review(s3, "again", NOW);
-		expect(lapse).toMatchObject({ interval: 0, reps: 0, lapses: 1, due: NOW + 10 * 60_000 });
-		expect(lapse.ease).toBeCloseTo(2.3);
+describe("review (FSRS, default parameters)", () => {
+	it("keeps a new card in learning steps on Again/Hard/Good and graduates on Easy", () => {
+		const [again, hard, good, easy] = GRADES.map((g) => review(undefined, g, NOW));
+		expect(again!.due - NOW).toBe(1 * MIN);
+		expect(hard!.due - NOW).toBe(6 * MIN);
+		expect(good!.due - NOW).toBe(10 * MIN);
+		expect([again, hard, good].every((s) => isShortTerm(s!))).toBe(true);
+		expect(isShortTerm(easy!)).toBe(false);
+		expect(easy!.scheduled_days).toBeGreaterThanOrEqual(1);
+		expect(midnight(easy!.due)).toBe(true);
 	});
 
-	it("orders hard < good < easy and never drops ease below 1.3", () => {
-		const base = { due: NOW, interval: 10, ease: 2.5, reps: 3, lapses: 0 };
-		const [h, g, e] = (["hard", "good", "easy"] as const).map((x) => review(base, x, NOW).interval);
-		expect(h! < g! && g! < e!).toBe(true);
-		let s = base;
-		for (let i = 0; i < 20; i++) s = review(s, "hard", NOW);
-		expect(s.ease).toBe(1.3);
+	it("graduates after Good, Good and then grows intervals on later Goods", () => {
+		let s = review(undefined, "good", NOW);
+		s = review(s, "good", NOW + 10 * MIN);
+		expect(isShortTerm(s)).toBe(false);
+		const days: number[] = [s.scheduled_days];
+		let t = s.due;
+		for (let i = 0; i < 4; i++) {
+			s = review(s, "good", t);
+			days.push(s.scheduled_days);
+			t = s.due;
+		}
+		for (let i = 1; i < days.length; i++) expect(days[i]!).toBeGreaterThan(days[i - 1]!);
+		expect(s.reps).toBe(6);
 	});
 
-	it("makes day-scale cards due from local midnight", () => {
-		const s = review(undefined, "good", NOW);
-		expect(new Date(s.due).getHours()).toBe(0);
-		expect(s.due).toBeGreaterThan(NOW);
-		expect(s.due).toBeLessThanOrEqual(NOW + DAY);
+	it("orders next due Again < Hard < Good < Easy for a review card", () => {
+		const base = fromSm2({ due: NOW, interval: 10, ease: 2.5, reps: 3, lapses: 0 });
+		const dues = GRADES.map((g) => review(base, g, NOW).due);
+		for (let i = 1; i < dues.length; i++) expect(dues[i]!).toBeGreaterThan(dues[i - 1]!);
+	});
+
+	it("sends a review card to relearning on Again, counts a lapse, and stays in the session", () => {
+		const base = fromSm2({ due: NOW, interval: 10, ease: 2.5, reps: 3, lapses: 0 });
+		const lapsed = review(base, "again", NOW);
+		expect(isShortTerm(lapsed)).toBe(true);
+		expect(lapsed.lapses).toBe(1);
+		expect(lapsed.due - NOW).toBe(10 * MIN);
+		expect(lapsed.stability).toBeLessThan(base.stability);
+	});
+
+	it("keeps every Again in the session, whatever state the card was in", () => {
+		const learning = review(undefined, "good", NOW);
+		const reviewCard = fromSm2({ due: NOW, interval: 30, ease: 2.5, reps: 5, lapses: 0 });
+		const relearning = review(reviewCard, "again", NOW);
+		for (const prev of [undefined, learning, reviewCard, relearning]) {
+			const next = review(prev, "again", NOW);
+			expect(isShortTerm(next)).toBe(true);
+			expect(next.due - NOW).toBeLessThanOrEqual(10 * MIN);
+		}
+	});
+
+	it("does not throw when the last review is in the future (clock skew between devices)", () => {
+		const s = fromSm2({ due: NOW + 3 * DAY, interval: 1, ease: 2.5, reps: 1, lapses: 0 });
+		expect(s.last_review!).toBeGreaterThan(NOW);
+		expect(review(s, "good", NOW).due).toBeGreaterThan(NOW);
+		expect(GRADES.map((g) => previewLabel(s, g, NOW))).toHaveLength(4);
+	});
+
+	it("labels buttons in minutes for steps and days after", () => {
+		expect(GRADES.map((g) => previewLabel(undefined, g, NOW)).slice(0, 3)).toEqual(["1分", "6分", "10分"]);
+		const base = fromSm2({ due: NOW, interval: 10, ease: 2.5, reps: 3, lapses: 0 });
+		expect(previewLabel(base, "good", NOW)).toMatch(/^\d+日$/);
+	});
+});
+
+describe("fromSm2", () => {
+	it("maps a review card: due kept, stability = interval, difficulty from ease", () => {
+		const s = fromSm2({ due: NOW, interval: 8, ease: 2.5, reps: 3, lapses: 1 });
+		expect(s).toEqual({ due: NOW, stability: 8, difficulty: 5, scheduled_days: 8, learning_steps: 0, reps: 3, lapses: 1, state: 2, last_review: NOW - 8 * DAY });
+	});
+
+	it("maps ease linearly to difficulty and clamps", () => {
+		const d = (ease: number) => fromSm2({ due: NOW, interval: 1, ease, reps: 1, lapses: 0 }).difficulty;
+		expect(d(1.3)).toBeCloseTo(10);
+		expect(d(1.9)).toBeCloseTo(7.5);
+		expect(d(3.7)).toBe(1);
+		expect(d(5)).toBe(1);
+	});
+
+	it("maps an Again-rated card to learning, or relearning after lapses", () => {
+		const fresh = fromSm2({ due: NOW, interval: 0, ease: 2.3, reps: 0, lapses: 0 });
+		expect(fresh).toMatchObject({ state: 1, scheduled_days: 0, last_review: NOW - 10 * MIN });
+		expect(fresh.stability).toBeCloseTo(0.212);
+		expect(fromSm2({ due: NOW, interval: 0, ease: 2.3, reps: 0, lapses: 2 }).state).toBe(3);
+	});
+
+	it("gives states FSRS can schedule from", () => {
+		const s = fromSm2({ due: NOW, interval: 4, ease: 2.65, reps: 1, lapses: 0 });
+		const next = review(s, "good", NOW);
+		expect(next.scheduled_days).toBeGreaterThan(4);
+		expect(Number.isFinite(next.stability) && Number.isFinite(next.difficulty)).toBe(true);
 	});
 });
 
 describe("buildQueue", () => {
 	const cards = parseCards("n.md", ["- a ;; 1", "- b ;; 2", "- c ;; 3", "- d ;; 4"].join("\n"));
 	const [a, b, c] = cards;
+	const at = (due: number): ReviewState => ({ ...fromSm2({ due, interval: 1, ease: 2.5, reps: 1, lapses: 0 }) });
 
 	it("returns due cards oldest first and caps new cards", () => {
-		const states = {
-			[a!.key]: { due: NOW - 1000, interval: 1, ease: 2.5, reps: 1, lapses: 0 },
-			[b!.key]: { due: NOW - 5000, interval: 1, ease: 2.5, reps: 1, lapses: 0 },
-			[c!.key]: { due: NOW + DAY, interval: 3, ease: 2.5, reps: 2, lapses: 0 },
-		};
+		const states = { [a!.key]: at(NOW - 1000), [b!.key]: at(NOW - 5000), [c!.key]: at(NOW + DAY) };
 		const q = buildQueue(cards, states, NOW, 0);
 		expect(q.due.map((x) => x.question)).toEqual(["b", "a"]);
 		expect(q.fresh).toEqual([]);
@@ -52,11 +120,13 @@ describe("buildQueue", () => {
 });
 
 describe("parseData", () => {
+	const SM2 = { due: NOW, interval: 3, ease: 2.5, reps: 2, lapses: 0 };
+
 	it("falls back to defaults and drops malformed states", () => {
 		expect(parseData(undefined).settings.newPerDay).toBe(20);
 		const d = parseData({
 			settings: { newPerDay: 5 },
-			states: { "n.md#x": { due: 1, interval: 1, ease: 2.5, reps: 1, lapses: 0 }, bad: { due: "x" } },
+			states: { "n.md#x": SM2, bad: { due: "x" }, abc123: { stability: 2 }, def456: { ...review(undefined, "easy", NOW), state: 9 } },
 		});
 		expect(d.settings.newPerDay).toBe(5);
 		expect(Object.keys(d.states)).toEqual(["n.md#x"]);
@@ -69,5 +139,43 @@ describe("parseData", () => {
 		const d = parseData({ settings: { marker: "::", tags: ["#Cards"], excludedFolders: ["/Archive/"] } });
 		expect(d.settings).toMatchObject({ marker: "::", tags: ["cards"], excludedFolders: ["Archive"] });
 		expect(parseData({ settings: { marker: "a b" } }).settings.marker).toBe(";;");
+	});
+
+	it("migrates v1 (legacy keys) and v2 (block ids) SM-2 states to FSRS", () => {
+		const v1 = parseData({ states: { "n.md#x": SM2 } });
+		const v2 = parseData({ version: 2, states: { abc123: SM2, "n.md#y": SM2 } });
+		expect(v1.version).toBe(3);
+		expect(v1.states).toEqual({ "n.md#x": fromSm2(SM2) });
+		expect(v2.states).toEqual({ abc123: fromSm2(SM2), "n.md#y": fromSm2(SM2) });
+	});
+
+	it("round-trips v3 FSRS states through JSON", () => {
+		const s = review(review(undefined, "good", NOW), "good", NOW + 10 * MIN);
+		const fresh = review(undefined, "again", NOW);
+		const json = JSON.parse(JSON.stringify(parseData({ version: 3, states: { abc123: s, def456: fresh } })));
+		expect(parseData(json).states).toEqual({ abc123: s, def456: fresh });
+	});
+
+	it("reads 0.4 SM-2 records unchanged in due", () => {
+		const raw = { "notes/language/Sample note A.md#abc123xyz": { due: 1795186800000, interval: 1, ease: 2.35, reps: 1, lapses: 0 } };
+		const s = Object.values(parseData({ states: raw }).states)[0]!;
+		expect(s).toMatchObject({ due: 1795186800000, stability: 1, state: 2 });
+		expect(s.difficulty).toBeCloseTo(5.625);
+	});
+});
+
+describe("review log line", () => {
+	it("is one compact JSON object per line", () => {
+		const line = logLine(logEntry({ key: "abc123" as never, at: NOW, grade: "hard", before: 2 }));
+		expect(line).toBe(`{"k":"abc123","t":${NOW},"r":2,"s":2}\n`);
+		expect(line.split("\n")).toHaveLength(2);
+		expect(JSON.parse(line)).toEqual({ k: "abc123", t: NOW, r: 2, s: 2 });
+	});
+
+	it("escapes legacy keys with paths safely", () => {
+		const key = 'a "q".md\n#x';
+		const line = logLine(logEntry({ key: key as never, at: 1, grade: "again", before: 0 }));
+		expect(line.trimEnd().includes("\n")).toBe(false);
+		expect(JSON.parse(line).k).toBe(key);
 	});
 });

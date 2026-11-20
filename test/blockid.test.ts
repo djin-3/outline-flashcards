@@ -2,14 +2,15 @@ import { describe, expect, it } from "vitest";
 import { parseData } from "../src/data";
 import { type BlockId, type Card, appendBlockId, dedupeAcrossNotes, isBlockId, legacyId, parseCards } from "../src/parser";
 import { migrateLegacy, moveLegacyKeys, stateOf, unusedKeys, withReview } from "../src/records";
-import { buildQueue, review } from "../src/schedule";
+import { buildQueue, fromSm2, review } from "../src/schedule";
 
 const id = (text: string): BlockId => {
 	if (!isBlockId(text)) throw new Error(text);
 	return text;
 };
 const NOW = new Date(2026, 10, 20, 9, 0).getTime();
-const S = { due: NOW - 1, interval: 3, ease: 2.5, reps: 2, lapses: 0 };
+const SM2 = { due: NOW - 1, interval: 3, ease: 2.5, reps: 2, lapses: 0 };
+const S = fromSm2(SM2);
 
 describe("block ids in the parser", () => {
 	it("reads a trailing ^id and keeps it out of question and answer", () => {
@@ -105,7 +106,7 @@ describe("records", () => {
 	if (!card) throw new Error("no card");
 
 	it("migrates a 0.2 legacy record when the block id is first written", () => {
-		const states = parseData({ states: { [card.legacyId]: S } }).states;
+		const states = parseData({ states: { [card.legacyId]: SM2 } }).states;
 		expect(stateOf(card, states)).toEqual(S);
 		const next = review(stateOf(card, states), "good", NOW);
 		const after = withReview(states, card, id("blk001"), next);
@@ -140,9 +141,9 @@ describe("records", () => {
 		expect(moveLegacyKeys({ [id("abc123")]: S }, "a.md", "b.md")).toBeNull();
 	});
 
-	it("reads version 1 data and writes version 2", () => {
-		const v1 = parseData({ settings: { newPerDay: 5 }, states: { "n.md#x": S, "bad key!": S } });
-		expect(v1.version).toBe(2);
+	it("reads version 1 data and writes version 3", () => {
+		const v1 = parseData({ settings: { newPerDay: 5 }, states: { "n.md#x": SM2, "bad key!": SM2 } });
+		expect(v1.version).toBe(3);
 		expect(Object.keys(v1.states)).toEqual(["n.md#x"]);
 	});
 });
