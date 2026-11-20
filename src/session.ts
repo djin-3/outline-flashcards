@@ -2,6 +2,7 @@
 // cards made while editing, and which key does what. No Obsidian imports.
 import { type Card, type RecordKey, normalizeQuestion } from "./parser";
 import { type States, stateOf } from "./records";
+import { tagMatches } from "./filter";
 import { GRADES, type Grade } from "./schedule";
 
 /**
@@ -96,7 +97,7 @@ export type ReviewScope =
 	| { kind: "all"; tags: readonly string[] }
 	| { kind: "note"; basename: string };
 
-/** Title in the review header: the note's name, the tag filter, or 全ノート. */
+/** Header title once no card is left: the note's name, the tag filter, or 全ノート. */
 export function deckTitle(reviewScope: ReviewScope): string {
 	switch (reviewScope.kind) {
 		case "note":
@@ -108,6 +109,39 @@ export function deckTitle(reviewScope: ReviewScope): string {
 			return _exhaustive;
 		}
 	}
+}
+
+/**
+ * A review in progress. It outlives the modal: the pencil closes the modal to
+ * edit the note, and the same session reopens on 復習に戻る.
+ */
+export type ReviewSession = {
+	/** queue[0] is the current card. */
+	queue: Card[];
+	/** Keys ever queued, so a card is never added twice. */
+	readonly seen: Set<RecordKey>;
+	/** Ratings saved in this session. */
+	reviewed: number;
+	readonly scope: ReviewScope;
+};
+
+/**
+ * Header label for the card on screen: the note's tags, each cut to its last
+ * segment (資料/語学 → 語学), deduplicated, joined with ", ". When review-all
+ * has target tags, only the note's tags matching them count (a/b matches a).
+ * With no tag left, the note's name.
+ */
+export function deckLabel(args: { noteTags: readonly string[]; scope: ReviewScope; basename: string }): string {
+	const targets = args.scope.kind === "all" ? args.scope.tags : [];
+	const names: string[] = [];
+	for (const raw of args.noteTags) {
+		const tag = raw.replace(/^#+/, "");
+		if (tag === "") continue;
+		if (targets.length > 0 && !targets.some((w) => tagMatches(tag, w))) continue;
+		const last = tag.slice(tag.lastIndexOf("/") + 1);
+		if (last !== "" && !names.includes(last)) names.push(last);
+	}
+	return names.length > 0 ? names.join(", ") : args.basename;
 }
 
 /** The note name shown under the header: the file name without folders or .md (TFile.basename). */

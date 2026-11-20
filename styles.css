@@ -163,22 +163,30 @@
 .outline-flashcards-grade.is-good { border-bottom: 2px solid var(--color-green); }
 .outline-flashcards-grade.is-easy { border-bottom: 2px solid var(--color-blue); }
 
-.outline-flashcards-edit-hint { font-size: var(--font-ui-smaller); color: var(--text-muted); margin-bottom: 0.5em; flex-shrink: 0; }
-.outline-flashcards-editor {
-	display: block;
-	width: 100%;
-	box-sizing: border-box;
-	flex: 1;
-	min-height: 10em;
-	resize: none;
-	font-family: var(--font-monospace);
-	font-size: var(--font-ui-small);
-	line-height: 1.5;
-	tab-size: 4;
-}
-.is-mobile .outline-flashcards-editor { min-height: 12em; font-size: 16px; }
 .outline-flashcards-gone { color: var(--text-warning); text-align: center; }
 .outline-flashcards-done { text-align: center; padding: 2em 0; margin: auto; }
 
 .outline-flashcards-badge:not(:empty) { position: absolute; top: 0; right: 0; min-width: 1.4em; padding: 0 0.3em; border-radius: 0.7em; font-size: 0.65em; line-height: 1.4em; text-align: center; background: var(--interactive-accent); color: var(--text-on-accent); pointer-events: none; }
 .side-dock-ribbon-action:has(.outline-flashcards-badge) { position: relative; }
+
+/* Shown while a review is paused for editing in the note. Desktop: bottom
+   right. Phone: centered above Obsidian's bottom toolbar and the safe area. */
+.outline-flashcards-paused-bar {
+	position: fixed;
+	right: 24px;
+	bottom: 24px;
+	z-index: var(--layer-notice, 50);
+	display: flex;
+	gap: 0.5em;
+	padding: 0.5em;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-primary);
+	box-shadow: var(--shadow-s);
+}
+.is-phone .outline-flashcards-paused-bar {
+	right: auto;
+	left: 50%;
+	transform: translateX(-50%);
+	bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)) + var(--mobile-toolbar-height, 48px) + 64px);
+}

@@ -28,7 +28,7 @@ function inFolder(path: string, folder: string): boolean {
 }
 
 /** Tag `#a/b` matches filter `a` and `a/b`, not `ab`. Case-insensitive. */
-function tagMatches(noteTag: string, wanted: string): boolean {
+export function tagMatches(noteTag: string, wanted: string): boolean {
 	const tag = noteTag.replace(/^#+/, "").toLowerCase();
 	return tag === wanted || tag.startsWith(`${wanted}/`);
 }

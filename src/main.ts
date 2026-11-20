@@ -1,5 +1,6 @@
 import {
 	App,
+	MarkdownView,
 	Modal,
 	Notice,
 	Plugin,
@@ -16,9 +17,8 @@ import { DEFAULT_SETTINGS, PluginData, isValidMarker, parseData } from "./data";
 import { hasWantedTag, isExcluded, parseFolderList, parseTagList } from "./filter";
 import { type AppendResult, type BlockId, type Card, appendBlockId, blockIdsIn, isBlockId } from "./parser";
 import { migrateLegacy, moveLegacyKeys, stateOf, unusedKeys, withReview } from "./records";
-import { writeSubtree } from "./edit-range";
 import { ReviewModal } from "./review-modal";
-import type { ReviewScope } from "./session";
+import { type ReviewScope, type ReviewSession, keysOf, refreshQueue } from "./session";
 import { REVIEW_LOG_FILE, logEntry, logLine } from "./review-log";
 import { type Grade, buildQueue, dayKey, review } from "./schedule";
 
@@ -42,6 +42,9 @@ export default class OutlineFlashcards extends Plugin {
 	private badge: HTMLElement | null = null;
 	/** The open review, if any; it hears about note changes. */
 	private activeReview: ReviewModal | null = null;
+	/** A session set aside by the pencil while the card is edited in its note. Memory only. */
+	private paused: ReviewSession | null = null;
+	private pausedBar: HTMLElement | null = null;
 	readonly requestBadgeRefresh = debounce(() => void this.refreshBadge(), 1000, true);
 
 	async onload() {
@@ -69,6 +72,24 @@ export default class OutlineFlashcards extends Plugin {
 			},
 		});
 		this.addCommand({
+			id: "resume-review",
+			name: "復習を再開",
+			checkCallback: (checking) => {
+				if (!this.paused) return false;
+				if (!checking) void this.resumeReview();
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "stop-review",
+			name: "復習をやめる",
+			checkCallback: (checking) => {
+				if (!this.paused) return false;
+				if (!checking) this.stopPaused();
+				return true;
+			},
+		});
+		this.addCommand({
 			id: "clean-unused-records",
 			name: "使われていない記録を掃除",
 			callback: () => void this.cleanUnusedRecords(),
@@ -87,6 +108,7 @@ export default class OutlineFlashcards extends Plugin {
 				void this.index.update(file).then(() => {
 					refresh();
 					this.activeReview?.onNoteChanged(file.path);
+					this.refreshPaused(file.path);
 				});
 			};
 			this.registerEvent(this.app.vault.on("create", update));
@@ -96,6 +118,7 @@ export default class OutlineFlashcards extends Plugin {
 					this.index.remove(file.path);
 					refresh();
 					this.activeReview?.onNoteChanged(file.path);
+					this.refreshPaused(file.path);
 				}),
 			);
 			this.registerEvent(this.app.vault.on("rename", (file, oldPath) => void this.onRename(file, oldPath)));
@@ -141,11 +164,17 @@ export default class OutlineFlashcards extends Plugin {
 			new Notice("今日復習するカードはありません");
 			return;
 		}
-		this.activeReview?.forceClose();
-		const reviewScope: ReviewScope = file
+		this.stopPaused();
+		this.activeReview?.close();
+		const scope: ReviewScope = file
 			? { kind: "note", basename: file.basename }
 			: { kind: "all", tags: this.data.settings.tags };
-		this.activeReview = new ReviewModal(this.app, this, queue, reviewScope);
+		const cards = [...queue.due, ...queue.fresh];
+		this.openReview({ queue: cards, seen: new Set(cards.flatMap(keysOf)), reviewed: 0, scope });
+	}
+
+	private openReview(session: ReviewSession) {
+		this.activeReview = new ReviewModal(this.app, this, session);
 		this.activeReview.open();
 	}
 
@@ -154,8 +183,98 @@ export default class OutlineFlashcards extends Plugin {
 		void this.refreshBadge();
 	}
 
+	/** Tags of a note (frontmatter and inline, with #), from the metadata cache. */
+	noteTags(path: string): string[] {
+		const file = this.app.vault.getAbstractFileByPath(path);
+		const cache = file instanceof TFile ? this.app.metadataCache.getFileCache(file) : null;
+		return (cache && getAllTags(cache)) ?? [];
+	}
+
+	/**
+	 * The pencil: keeps the session in memory, closes the modal, and opens the
+	 * current card's line in the normal editor. A floating bar offers
+	 * 復習に戻る / 復習をやめる until one is chosen.
+	 */
+	async pauseReview(modal: ReviewModal) {
+		const card = modal.session.queue[0];
+		if (!card) return;
+		this.paused = modal.session;
+		modal.close();
+		this.showPausedBar();
+		const file = this.app.vault.getAbstractFileByPath(card.path);
+		if (!(file instanceof TFile)) {
+			new Notice(`Outline Flashcards: ${card.path} が見つかりません`);
+			return;
+		}
+		const leaf = this.app.workspace.getLeaf(false);
+		await leaf.openFile(file, { active: true, eState: { line: card.line } });
+		if (!(leaf.view instanceof MarkdownView)) return;
+		const editor = leaf.view.editor;
+		const line = Math.min(card.line, editor.lastLine());
+		const end = { line, ch: editor.getLine(line).length };
+		editor.setCursor(end);
+		editor.scrollIntoView({ from: { line, ch: 0 }, to: end }, true);
+		editor.focus();
+	}
+
+	/**
+	 * Re-reads every note the paused session still points at, so edits made
+	 * meanwhile (also by other plugins) show; cards that left their note are
+	 * dropped. Reopens on the same card with the count continuing.
+	 */
+	async resumeReview() {
+		const session = this.paused;
+		if (!session) return;
+		for (const path of new Set(session.queue.map((c) => c.path))) {
+			const file = this.app.vault.getAbstractFileByPath(path);
+			if (file instanceof TFile) await this.index.update(file);
+			else this.index.remove(path);
+			this.refreshPaused(path);
+		}
+		this.stopPaused();
+		if (session.queue.length === 0) {
+			new Notice("Outline Flashcards: 残りのカードはありません");
+			return;
+		}
+		this.activeReview?.close();
+		this.openReview(session);
+	}
+
+	/** Forgets the paused session. Ratings already given stay saved. */
+	stopPaused() {
+		this.paused = null;
+		this.pausedBar?.remove();
+		this.pausedBar = null;
+	}
+
+	/** Follows a changed or moved note in the paused session, dropping cards that left it. */
+	private refreshPaused(path: string, oldPath?: string) {
+		const s = this.paused;
+		if (!s) return;
+		const r = refreshQueue({
+			queue: s.queue,
+			path,
+			oldPath,
+			noteCards: this.index.cards().filter((c) => c.path === path),
+			seen: s.seen,
+			states: this.data.states,
+			newRemaining: this.newRemaining(Date.now()),
+		});
+		s.queue = r.currentGone ? r.queue.slice(1) : r.queue;
+		r.added.flatMap(keysOf).forEach((k) => s.seen.add(k));
+	}
+
+	private showPausedBar() {
+		this.pausedBar?.remove();
+		const bar = document.body.createDiv({ cls: "outline-flashcards-paused-bar" });
+		bar.createEl("button", { text: "復習に戻る", cls: "mod-cta" }).addEventListener("click", () => void this.resumeReview());
+		bar.createEl("button", { text: "復習をやめる" }).addEventListener("click", () => this.stopPaused());
+		this.pausedBar = bar;
+	}
+
 	onunload() {
-		this.activeReview?.forceClose();
+		this.activeReview?.close();
+		this.stopPaused();
 	}
 
 	/**
@@ -306,44 +425,6 @@ export default class OutlineFlashcards extends Plugin {
 		}
 	}
 
-	/**
-	 * Writes an in-modal edit back over the card's line and its subtree with
-	 * vault.process. Nothing is written if the card cannot be found or that
-	 * part of the note changed since the editor opened.
-	 */
-	async writeSubtree(edit: { card: Card; shown: string; draft: string }): Promise<{ kind: "saved" } | { kind: "failed"; why: string }> {
-		const file = this.app.vault.getAbstractFileByPath(edit.card.path);
-		if (!(file instanceof TFile)) return { kind: "failed", why: "ノートが見つからない" };
-		const outcome: { result: ReturnType<typeof writeSubtree> | null } = { result: null };
-		try {
-			await this.app.vault.process(file, (content) => {
-				const result = writeSubtree({ content, card: edit.card, marker: this.data.settings.marker, shown: edit.shown, edited: edit.draft });
-				outcome.result = result;
-				if (result.kind === "saved") return result.content;
-				throw new NoWrite();
-			});
-		} catch (error) {
-			if (!(error instanceof NoWrite)) {
-				console.error(`Outline Flashcards: failed to write edit to ${edit.card.path}`, error);
-				return { kind: "failed", why: "ノートに書き込めなかった" };
-			}
-		}
-		const result = outcome.result;
-		switch (result?.kind) {
-			case "saved":
-				return { kind: "saved" };
-			case "changed":
-				return { kind: "failed", why: "編集を開いたあとにノートのこの部分が変わった" };
-			case "notFound":
-			case undefined:
-				return { kind: "failed", why: "ノートの中にこのカードの行が見つからなかった" };
-			default: {
-				const _exhaustive: never = result;
-				return _exhaustive;
-			}
-		}
-	}
-
 	async save() {
 		try {
 			await this.saveData(this.data);
@@ -363,6 +444,7 @@ export default class OutlineFlashcards extends Plugin {
 		if (file instanceof TFile) {
 			await this.index.rename(file, oldPath);
 			this.activeReview?.onNoteChanged(file.path, oldPath);
+			this.refreshPaused(file.path, oldPath);
 		} else this.index.remove(oldPath);
 		this.requestBadgeRefresh();
 	}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Card, parseCards } from "../src/parser";
-import { deckTitle, keyAction, keysOf, noteCaption, refreshQueue, relocate, sessionProgress } from "../src/session";
+import { deckLabel, deckTitle, keyAction, keysOf, noteCaption, refreshQueue, relocate, sessionProgress } from "../src/session";
 import type { States } from "../src/records";
 import { fromSm2 } from "../src/schedule";
 
@@ -148,5 +148,29 @@ describe("sessionProgress", () => {
 	it("shows reviewed/reviewed when the queue is empty", () => {
 		expect(sessionProgress({ reviewed: 20, remaining: 0 })).toEqual({ current: 20, total: 20 });
 		expect(sessionProgress({ reviewed: 0, remaining: 0 })).toEqual({ current: 0, total: 0 });
+	});
+});
+
+describe("deckLabel", () => {
+	const all = (tags: string[]) => ({ kind: "all" as const, tags });
+	const note = { kind: "note" as const, basename: "n" };
+
+	it("shows each tag's last segment, deduplicated, joined with a comma", () => {
+		expect(deckLabel({ noteTags: ["#資料/語学", "#音声", "#語学"], scope: note, basename: "n" })).toBe("語学, 音声");
+	});
+
+	it("keeps only tags matching review-all targets, nested ones included", () => {
+		const tags = ["#資料/語学", "#資料/語学/音声", "#todo", "#資料x"];
+		expect(deckLabel({ noteTags: tags, scope: all(["資料/語学"]), basename: "n" })).toBe("語学, 音声");
+		expect(deckLabel({ noteTags: ["#Lang/EN"], scope: all(["lang"]), basename: "n" })).toBe("EN");
+	});
+
+	it("uses every tag when review-all has no targets", () => {
+		expect(deckLabel({ noteTags: ["#a/b", "#c"], scope: all([]), basename: "n" })).toBe("b, c");
+	});
+
+	it("falls back to the note name when no tag is left", () => {
+		expect(deckLabel({ noteTags: [], scope: note, basename: "Sample note A" })).toBe("Sample note A");
+		expect(deckLabel({ noteTags: ["#todo"], scope: all(["資料"]), basename: "メモ" })).toBe("メモ");
 	});
 });
