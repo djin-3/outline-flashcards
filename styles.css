@@ -203,3 +203,32 @@
 	padding: 0 10px;
 	font-size: var(--font-ui-small, 13px);
 }
+
+/* Deck picker (全ノートを復習). Rows are large tap targets; nested tags indent. */
+.outline-flashcards-deck-modal { width: min(92vw, 560px); }
+.outline-flashcards-deck-list { display: flex; flex-direction: column; gap: 4px; max-height: 70vh; overflow: auto; }
+.outline-flashcards-deck-list > button.outline-flashcards-deck-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1em;
+	width: 100%;
+	height: auto;
+	min-height: 44px;
+	padding: 0.5em 0.75em 0.5em calc(0.75em + var(--outline-flashcards-depth, 0) * 1.25em);
+	text-align: left;
+	white-space: normal;
+}
+.is-phone .outline-flashcards-deck-list > button.outline-flashcards-deck-row { min-height: 52px; }
+.outline-flashcards-deck-label { min-width: 0; overflow-wrap: anywhere; }
+.outline-flashcards-deck-parent { color: var(--text-faint, var(--text-muted)); font-size: 0.9em; }
+.outline-flashcards-deck-name { font-weight: var(--font-bold, 700); }
+.outline-flashcards-deck-count { flex-shrink: 0; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.outline-flashcards-deck-row.is-empty .outline-flashcards-deck-label { opacity: 0.6; }
+
+/* Card line flash after the pencil opens the note (decoration only). */
+.outline-flashcards-flash { animation: outline-flashcards-flash 1.5s ease-out; }
+@keyframes outline-flashcards-flash {
+	from { background-color: var(--text-highlight-bg, rgba(255, 208, 0, 0.4)); }
+	to { background-color: transparent; }
+}

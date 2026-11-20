@@ -17,6 +17,9 @@ import { DEFAULT_SETTINGS, PluginData, isValidMarker, parseData } from "./data";
 import { hasWantedTag, isExcluded, parseFolderList, parseTagList } from "./filter";
 import { type AppendResult, type BlockId, type Card, appendBlockId, blockIdsIn, isBlockId } from "./parser";
 import { migrateLegacy, moveLegacyKeys, stateOf, unusedKeys, withReview } from "./records";
+import { DeckModal } from "./deck-modal";
+import { type DeckRow, deckRows } from "./decks";
+import { flash, flashField } from "./flash";
 import { ReviewModal } from "./review-modal";
 import { type ReviewScope, type ReviewSession, keysOf, refreshQueue } from "./session";
 import { REVIEW_LOG_FILE, logEntry, logLine } from "./review-log";
@@ -50,16 +53,17 @@ export default class OutlineFlashcards extends Plugin {
 	async onload() {
 		this.data = parseData(await this.loadData());
 		this.index = new CardIndex(this.app.vault, () => this.data.settings.marker);
+		this.registerEditorExtension(flashField);
 
 		const ribbon = this.addRibbonIcon("layers", "Outline Flashcards: 全ノートを復習", () => {
-			void this.startReview(null);
+			void this.chooseDeck();
 		});
 		this.badge = ribbon.createSpan({ cls: "outline-flashcards-badge" });
 
 		this.addCommand({
 			id: "review-all",
 			name: "全ノートを復習",
-			callback: () => void this.startReview(null),
+			callback: () => void this.chooseDeck(),
 		});
 		this.addCommand({
 			id: "review-current-note",
@@ -144,10 +148,9 @@ export default class OutlineFlashcards extends Plugin {
 		});
 	}
 
-	/** The given note (no filters), or every note that passes the filters. */
-	async collectCards(file: TFile | null): Promise<Card[]> {
+	/** The given note's cards, freshly read (no filters). */
+	private async noteCards(file: TFile): Promise<Card[]> {
 		await this.index.ready();
-		if (!file) return this.filteredCards();
 		await this.index.update(file);
 		return this.index.cards().filter((card) => card.path === file.path);
 	}
@@ -157,18 +160,44 @@ export default class OutlineFlashcards extends Plugin {
 		return Math.max(0, this.data.settings.newPerDay - used);
 	}
 
-	async startReview(file: TFile | null) {
+	/** 全ノートを復習: pick 全タグ or one tag first. */
+	async chooseDeck() {
+		await this.index.ready();
+		const byPath = new Map<string, Card[]>();
+		for (const card of this.filteredCards()) {
+			const list = byPath.get(card.path);
+			if (list) list.push(card);
+			else byPath.set(card.path, [card]);
+		}
+		const notes = [...byPath].map(([path, cards]) => ({ tags: this.noteTags(path), cards }));
 		const now = Date.now();
-		const queue = buildQueue(await this.collectCards(file), this.data.states, now, this.newRemaining(now));
+		const limit = this.newRemaining(now);
+		const rows = deckRows(notes, this.data.settings.tags).map((row) => {
+			const q = buildQueue(row.cards, this.data.states, now, limit);
+			return { row, due: q.due.length + q.fresh.length };
+		});
+		new DeckModal(this.app, rows, (row) => this.startDeck(row)).open();
+	}
+
+	private startDeck(row: DeckRow) {
+		const tags = row.tag === null ? this.data.settings.tags : [row.tag];
+		this.startSession(row.cards, { kind: "all", tags });
+	}
+
+	/** このノートのカードを復習: starts at once, no filters. */
+	async startReview(file: TFile) {
+		this.startSession(await this.noteCards(file), { kind: "note", basename: file.basename });
+	}
+
+	private startSession(pool: Card[], scope: ReviewScope) {
+		const now = Date.now();
+		const queue = buildQueue(pool, this.data.states, now, this.newRemaining(now));
 		if (queue.due.length + queue.fresh.length === 0) {
 			new Notice("今日復習するカードはありません");
 			return;
 		}
 		this.stopPaused();
 		this.activeReview?.close();
-		const scope: ReviewScope = file
-			? { kind: "note", basename: file.basename }
-			: { kind: "all", tags: this.data.settings.tags };
 		const cards = [...queue.due, ...queue.fresh];
 		this.openReview({ queue: cards, seen: new Set(cards.flatMap(keysOf)), reviewed: 0, scope });
 	}
@@ -215,6 +244,8 @@ export default class OutlineFlashcards extends Plugin {
 		editor.setCursor(end);
 		editor.scrollIntoView({ from: { line, ch: 0 }, to: end }, true);
 		editor.focus();
+		// Editor.cm is Obsidian's CodeMirror view (undocumented); flash() checks it.
+		if (leaf.view.getMode() === "source") flash((editor as unknown as { cm?: unknown }).cm, line);
 	}
 
 	/**
@@ -541,7 +572,7 @@ class SettingsTab extends PluginSettingTab {
 			);
 		new Setting(containerEl)
 			.setName("対象タグ")
-			.setDesc("カンマ区切り。# はあってもなくてもよい。#flashcards は #flashcards/english にも一致。空なら全ノート。「このノートのカードを復習」には効かない。")
+			.setDesc("カンマ区切り。# はあってもなくてもよい。#flashcards は #flashcards/english にも一致。空なら全ノート。設定すると、全ノートを復習の選択画面にはこのタグとその下のタグだけが並び、「全タグ」もこのタグのノートだけになる。「このノートのカードを復習」には効かない。")
 			.addText((text) =>
 				text
 					.setPlaceholder("flashcards, 英単語")

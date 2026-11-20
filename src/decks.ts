@@ -1,0 +1,63 @@
+// Pure deck list for 全ノートを復習: 全タグ plus one row per tag (and every
+// parent of a nested tag) that has cards. No Obsidian imports.
+import { tagMatches } from "./filter";
+import type { Card } from "./parser";
+
+export type DeckRow = {
+	/** Lowercase tag without #, matched like the tag filter; null = 全タグ. */
+	tag: string | null;
+	/** Display parts: "資料/" and "語学" for 資料/語学. */
+	parent: string;
+	name: string;
+	depth: number;
+	cards: Card[];
+};
+
+type Note = { tags: readonly string[]; cards: readonly Card[] };
+
+const strip = (tag: string) => tag.replace(/^#+/, "");
+
+/** Compares tag paths segment by segment, so a/b sorts right after a. */
+function byPath(a: string, b: string): number {
+	const x = a.split("/");
+	const y = b.split("/");
+	for (let i = 0; i < Math.min(x.length, y.length); i++) {
+		const c = (x[i] ?? "").localeCompare(y[i] ?? "");
+		if (c !== 0) return c;
+	}
+	return x.length - y.length;
+}
+
+/**
+ * Rows for the deck picker. A tag row holds the cards of every note with that
+ * tag or a tag nested under it. With target tags (the 対象タグ setting), only
+ * tags at or under a target get a row; notes are expected to be pre-filtered.
+ */
+export function deckRows(notes: readonly Note[], targets: readonly string[]): DeckRow[] {
+	const shown = new Map<string, string>();
+	for (const note of notes) {
+		if (note.cards.length === 0) continue;
+		for (const raw of note.tags) {
+			const segments = strip(raw).split("/").filter((s) => s !== "");
+			for (let i = 1; i <= segments.length; i++) {
+				const display = segments.slice(0, i).join("/");
+				const key = display.toLowerCase();
+				if (targets.length > 0 && !targets.some((t) => tagMatches(key, t))) continue;
+				if (!shown.has(key)) shown.set(key, display);
+			}
+		}
+	}
+	const rows: DeckRow[] = [{ tag: null, parent: "", name: "全タグ", depth: 0, cards: notes.flatMap((n) => n.cards) }];
+	for (const key of [...shown.keys()].sort(byPath)) {
+		const display = shown.get(key) ?? key;
+		const cut = display.lastIndexOf("/") + 1;
+		rows.push({
+			tag: key,
+			parent: display.slice(0, cut),
+			name: display.slice(cut),
+			depth: display.split("/").length - 1,
+			cards: notes.filter((n) => n.tags.some((t) => tagMatches(strip(t), key))).flatMap((n) => n.cards),
+		});
+	}
+	return rows;
+}
