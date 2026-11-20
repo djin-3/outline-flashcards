@@ -33,8 +33,6 @@ export class ReviewModal extends Modal {
 	/** Guards against double clicks while a rating or note write is in flight. */
 	private busy = false;
 	private renderer: Component | null = null;
-	private closeButton: HTMLElement | null = null;
-	private closeObserver: MutationObserver | null = null;
 
 	constructor(
 		app: App,
@@ -50,24 +48,6 @@ export class ReviewModal extends Modal {
 		this.containerEl.addClass("outline-flashcards-overlay");
 		if (Platform.isPhone) this.containerEl.addClass("outline-flashcards-phone");
 		this.titleEl.hide();
-		// Newer Obsidian wraps the title in .modal-header, which keeps its padding.
-		this.modalEl.querySelectorAll<HTMLElement>(".modal-header").forEach((h) => h.hide());
-		// One X only: Obsidian's own close button is adopted into the header row
-		// instead of being removed (0.7.1 removed it in onOpen, yet desktop still
-		// showed two). Any button Obsidian adds later is adopted the same way.
-		this.closeObserver = new MutationObserver(() => this.adoptCloseButton());
-		this.closeObserver.observe(this.containerEl, { childList: true, subtree: true });
-		// Our fallback button has no handler of its own; every close button click lands here.
-		this.containerEl.addEventListener(
-			"click",
-			(event) => {
-				if (!(event.target instanceof Element) || !event.target.closest(".modal-close-button")) return;
-				event.preventDefault();
-				event.stopPropagation();
-				this.close();
-			},
-			true,
-		);
 		const onKey = (event: KeyboardEvent): boolean => {
 			const action = keyAction({ key: event.key, modified: false, inEditable: isEditable(event.target) }, this.phase);
 			if (!action) return true;
@@ -80,29 +60,11 @@ export class ReviewModal extends Modal {
 		this.render();
 	}
 
-	/**
-	 * Keeps exactly one .modal-close-button, sitting in the header's right slot.
-	 * Prefers Obsidian's own button; render() makes one only when none exists.
-	 */
-	private adoptCloseButton() {
-		const slot = this.contentEl.querySelector<HTMLElement>(".outline-flashcards-close-slot");
-		if (!slot) return;
-		const buttons = Array.from(this.containerEl.querySelectorAll<HTMLElement>(".modal-close-button"));
-		const native = buttons.find((b) => !b.hasClass("outline-flashcards-own-close"));
-		const keep = native ?? buttons[0];
-		if (!keep) return;
-		for (const b of buttons) if (b !== keep) b.remove();
-		this.closeButton = keep;
-		if (keep.parentElement !== slot) slot.appendChild(keep);
-	}
-
 	private canEdit(): boolean {
 		return !this.busy && this.session.queue[0] !== undefined && (this.phase === "question" || this.phase === "answer");
 	}
 
 	onClose() {
-		this.closeObserver?.disconnect();
-		this.closeObserver = null;
 		this.renderer?.unload();
 		this.renderer = null;
 		this.contentEl.empty();
@@ -248,12 +210,7 @@ export class ReviewModal extends Modal {
 		const { current, total } = sessionProgress({ reviewed: s.reviewed, remaining });
 		status.createSpan({ cls: "outline-flashcards-progress", text: `${current}/${total}` });
 
-		const slot = header.createDiv({ cls: "outline-flashcards-close-slot" });
-		if (this.closeButton) slot.appendChild(this.closeButton);
-		else if (!this.containerEl.querySelector(".modal-close-button")) {
-			const own = slot.createDiv({ cls: "modal-close-button outline-flashcards-own-close", attr: { "aria-label": "閉じる" } });
-			setIcon(own, "x");
-		}
-		this.adoptCloseButton();
+		// Empty right cell: Obsidian's own close X sits over it, untouched.
+		header.createDiv({ cls: "outline-flashcards-close-space" });
 	}
 }

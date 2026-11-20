@@ -2,10 +2,8 @@
    (specificity 0,4,0) so app, mobile (.is-mobile .modal) and theme rules on
    .modal / .modal-content cannot shrink the dialog. 0.7.0 used a single class
    (0,1,0), which lost and left the dialog at content height.
-   Obsidian's close X is moved into the header's right slot in onOpen. */
-.modal-container.outline-flashcards-overlay .modal.outline-flashcards-modal .modal-header,
-.modal-container.outline-flashcards-overlay .modal.outline-flashcards-modal .modal-title { display: none; }
-
+   Obsidian's close X is left exactly as Obsidian draws it; the header only
+   leaves room for it (.outline-flashcards-close-space). */
 .modal-container.outline-flashcards-overlay .modal.outline-flashcards-modal {
 	width: min(92vw, 960px);
 	height: 88vh;
@@ -82,7 +80,10 @@
 
 .outline-flashcards-header {
 	display: grid;
-	grid-template-columns: minmax(2.5em, max-content) 1fr minmax(2.5em, max-content);
+	/* Equal side cells keep the label centered; the right one is room for the
+	   native X (about 28px on desktop, a larger circle on phone). */
+	grid-template-columns: var(--outline-flashcards-side) 1fr var(--outline-flashcards-side);
+	--outline-flashcards-side: 3em;
 	align-items: center;
 	flex-shrink: 0;
 	gap: 0.25em;
@@ -108,18 +109,7 @@
 	color: var(--text-muted);
 	font-variant-numeric: tabular-nums;
 }
-/* The adopted close X: Obsidian positions it absolutely at the dialog corner
-   (and draws a large circle on phone); here it is an ordinary grid cell. */
-.outline-flashcards-close-slot { display: flex; justify-content: flex-end; align-items: center; min-width: 0; }
-.modal-container.outline-flashcards-overlay .modal.outline-flashcards-modal .outline-flashcards-close-slot .modal-close-button {
-	position: static;
-	inset: auto;
-	margin: 0;
-	transform: none;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-}
+.is-phone .outline-flashcards-header { --outline-flashcards-side: 3.75em; }
 .outline-flashcards-header .clickable-icon.is-disabled {
 	opacity: 0.35;
 	pointer-events: none;
