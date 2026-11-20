@@ -143,7 +143,16 @@
 	padding: 0.85em 1.25em;
 	border-top: 1px solid var(--background-modifier-border);
 }
-.outline-flashcards-footer .outline-flashcards-reveal { flex: 1; max-width: 20em; }
+/* 答えを見る: the whole footer width, tall and bold (grade buttons unchanged). */
+.outline-flashcards-footer > button.outline-flashcards-reveal {
+	flex: 1 1 100%;
+	width: 100%;
+	max-width: none;
+	height: 48px;
+	font-size: 1.1em;
+	font-weight: var(--font-bold, 700);
+}
+.is-phone .outline-flashcards-footer > button.outline-flashcards-reveal { height: 56px; }
 .outline-flashcards-actions { display: flex; gap: 0.4em; justify-content: stretch; flex: 1; min-width: 0; }
 .outline-flashcards-actions button,
 .outline-flashcards-footer > button { min-width: 0; height: auto; padding: 0.4em 0.5em; flex: 1; flex-direction: column; }
@@ -159,8 +168,10 @@
 .outline-flashcards-badge:not(:empty) { position: absolute; top: 0; right: 0; min-width: 1.4em; padding: 0 0.3em; border-radius: 0.7em; font-size: 0.65em; line-height: 1.4em; text-align: center; background: var(--interactive-accent); color: var(--text-on-accent); pointer-events: none; }
 .side-dock-ribbon-action:has(.outline-flashcards-badge) { position: relative; }
 
-/* Shown while a review is paused for editing in the note. Desktop: bottom
-   right. Phone: centered above Obsidian's bottom toolbar and the safe area. */
+/* Shown while a review is paused for editing in the note.
+   Desktop: bottom right. Phone: a slim translucent strip pinned to the top,
+   just under Obsidian's header, so the soft keyboard never moves it over the
+   text (top-anchored fixed elements stay put when the keyboard opens). */
 .outline-flashcards-paused-bar {
 	position: fixed;
 	right: 24px;
@@ -175,8 +186,20 @@
 	box-shadow: var(--shadow-s);
 }
 .is-phone .outline-flashcards-paused-bar {
-	right: auto;
-	left: 50%;
-	transform: translateX(-50%);
-	bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)) + var(--mobile-toolbar-height, 48px) + 64px);
+	top: calc(max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px)) + var(--view-header-height, var(--header-height, 48px)) + 4px);
+	right: 8px;
+	bottom: auto;
+	left: auto;
+	gap: 6px;
+	padding: 4px;
+	border-radius: var(--radius-m);
+	background: color-mix(in srgb, var(--background-primary) 75%, transparent);
+	-webkit-backdrop-filter: blur(6px);
+	backdrop-filter: blur(6px);
+	box-shadow: none;
+}
+.is-phone .outline-flashcards-paused-bar button {
+	height: 32px;
+	padding: 0 10px;
+	font-size: var(--font-ui-small, 13px);
 }

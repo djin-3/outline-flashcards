@@ -1,6 +1,6 @@
 {
 	"name": "outline-flashcards",
-	"version": "0.7.4",
+	"version": "0.7.5",
 	"description": "Obsidian plugin: outline (bullet list) flashcards with spaced repetition",
 	"main": "main.js",
 	"type": "module",
