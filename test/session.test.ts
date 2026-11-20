@@ -129,9 +129,9 @@ describe("deckTitle", () => {
 });
 
 describe("noteCaption", () => {
-	it("strips a trailing .md and leaves the rest of the path", () => {
-		expect(noteCaption("notes/language/Sample note A.md")).toBe("notes/language/Sample note A");
-		expect(noteCaption("inbox/note")).toBe("inbox/note");
+	it("shows only the file name, without folders or .md", () => {
+		expect(noteCaption("notes/language/Sample note A.md")).toBe("Sample note A");
+		expect(noteCaption("inbox/note")).toBe("note");
 	});
 });
 

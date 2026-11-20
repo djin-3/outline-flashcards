@@ -110,9 +110,10 @@ export function deckTitle(reviewScope: ReviewScope): string {
 	}
 }
 
-/** The note path shown under the header, without a trailing .md. */
+/** The note name shown under the header: the file name without folders or .md (TFile.basename). */
 export function noteCaption(path: string): string {
-	return path.replace(/\.md$/i, "");
+	const name = path.slice(path.lastIndexOf("/") + 1);
+	return name.replace(/\.md$/i, "");
 }
 
 /**

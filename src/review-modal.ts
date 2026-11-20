@@ -43,6 +43,8 @@ export class ReviewModal extends Modal {
 	/** Guards against double clicks while a rating or note write is in flight. */
 	private busy = false;
 	private renderer: Component | null = null;
+	private closeButton: HTMLElement | null = null;
+	private closeObserver: MutationObserver | null = null;
 
 	constructor(
 		app: App,
@@ -61,12 +63,25 @@ export class ReviewModal extends Modal {
 		this.containerEl.addClass("outline-flashcards-overlay");
 		if (Platform.isPhone) this.containerEl.addClass("outline-flashcards-phone");
 		this.titleEl.hide();
-		// Obsidian's own X ignored our display:none in real use and sat on top of
-		// the header X. Remove it from the DOM so only the header X (which routes
-		// through close() and its unsaved-edit guard) exists.
-		this.modalEl.querySelectorAll(".modal-close-button").forEach((btn) => btn.remove());
 		// Newer Obsidian wraps the title in .modal-header, which keeps its padding.
 		this.modalEl.querySelectorAll<HTMLElement>(".modal-header").forEach((h) => h.hide());
+		// One X only: Obsidian's own close button is adopted into the header row
+		// instead of being removed (0.7.1 removed it in onOpen, yet desktop still
+		// showed two). Any button Obsidian adds later is adopted the same way.
+		this.closeObserver = new MutationObserver(() => this.adoptCloseButton());
+		this.closeObserver.observe(this.containerEl, { childList: true, subtree: true });
+		// Every close button click goes through close() and its unsaved-edit guard,
+		// whatever handler Obsidian attached to the button itself.
+		this.containerEl.addEventListener(
+			"click",
+			(event) => {
+				if (!(event.target instanceof Element) || !event.target.closest(".modal-close-button")) return;
+				event.preventDefault();
+				event.stopPropagation();
+				this.close();
+			},
+			true,
+		);
 		// The modal's scope gets keys wherever focus is; typing in the editor is skipped.
 		const onKey = (event: KeyboardEvent): boolean => {
 			if (this.editing) return true;
@@ -79,6 +94,22 @@ export class ReviewModal extends Modal {
 		};
 		for (const key of [" ", "Enter", "1", "2", "3", "4"]) this.scope.register([], key, onKey);
 		this.render();
+	}
+
+	/**
+	 * Keeps exactly one .modal-close-button, sitting in the header's right slot.
+	 * Prefers Obsidian's own button; render() makes one only when none exists.
+	 */
+	private adoptCloseButton() {
+		const slot = this.contentEl.querySelector<HTMLElement>(".outline-flashcards-close-slot");
+		if (!slot) return;
+		const buttons = Array.from(this.containerEl.querySelectorAll<HTMLElement>(".modal-close-button"));
+		const native = buttons.find((b) => !b.hasClass("outline-flashcards-own-close"));
+		const keep = native ?? buttons[0];
+		if (!keep) return;
+		for (const b of buttons) if (b !== keep) b.remove();
+		this.closeButton = keep;
+		if (keep.parentElement !== slot) slot.appendChild(keep);
 	}
 
 	private canEdit(): boolean {
@@ -102,6 +133,8 @@ export class ReviewModal extends Modal {
 
 	/** The session ends here; ratings are already saved one by one. */
 	onClose() {
+		this.closeObserver?.disconnect();
+		this.closeObserver = null;
 		this.renderer?.unload();
 		this.renderer = null;
 		this.contentEl.empty();
@@ -288,9 +321,13 @@ export class ReviewModal extends Modal {
 		const { current, total } = sessionProgress({ reviewed: this.reviewed, remaining });
 		status.createSpan({ cls: "outline-flashcards-progress", text: `${current}/${total}` });
 
-		const closeBtn = header.createDiv({ cls: "clickable-icon outline-flashcards-close", attr: { "aria-label": "閉じる" } });
-		setIcon(closeBtn, "x");
-		closeBtn.addEventListener("click", () => this.close());
+		const slot = header.createDiv({ cls: "outline-flashcards-close-slot" });
+		if (this.closeButton) slot.appendChild(this.closeButton);
+		else if (!this.containerEl.querySelector(".modal-close-button")) {
+			const own = slot.createDiv({ cls: "modal-close-button outline-flashcards-own-close", attr: { "aria-label": "閉じる" } });
+			setIcon(own, "x");
+		}
+		this.adoptCloseButton();
 	}
 
 	private renderEditor(body: HTMLElement, footer: HTMLElement, editing: Editing) {

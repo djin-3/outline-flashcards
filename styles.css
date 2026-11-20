@@ -2,8 +2,7 @@
    (specificity 0,4,0) so app, mobile (.is-mobile .modal) and theme rules on
    .modal / .modal-content cannot shrink the dialog. 0.7.0 used a single class
    (0,1,0), which lost and left the dialog at content height.
-   The default close X is removed in onOpen; this rule is only a fallback. */
-.modal-container.outline-flashcards-overlay .modal.outline-flashcards-modal .modal-close-button,
+   Obsidian's close X is moved into the header's right slot in onOpen. */
 .modal-container.outline-flashcards-overlay .modal.outline-flashcards-modal .modal-header,
 .modal-container.outline-flashcards-overlay .modal.outline-flashcards-modal .modal-title { display: none; }
 
@@ -35,7 +34,14 @@
    so it still reads as a floating dialog. Padding lives on the overlay. */
 .modal-container.outline-flashcards-overlay.outline-flashcards-phone,
 .is-phone .modal-container.outline-flashcards-overlay {
-	padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+	/* Top clears the status bar, bottom clears Android's navigation bar.
+	   env() covers iOS and edge-to-edge Android; Obsidian's own variables are
+	   used when it sets them; the px floors cover devices reporting 0. */
+	padding:
+		max(24px, calc(env(safe-area-inset-top, 0px) + 8px), calc(var(--safe-area-inset-top, 0px) + 8px))
+		max(8px, env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px))
+		max(48px, calc(env(safe-area-inset-bottom, 0px) + 12px), calc(var(--safe-area-inset-bottom, 0px) + 12px))
+		max(8px, env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
 	box-sizing: border-box;
 	align-items: stretch;
 	justify-content: stretch;
@@ -76,7 +82,7 @@
 
 .outline-flashcards-header {
 	display: grid;
-	grid-template-columns: 2.5em 1fr 2.5em;
+	grid-template-columns: minmax(2.5em, max-content) 1fr minmax(2.5em, max-content);
 	align-items: center;
 	flex-shrink: 0;
 	gap: 0.25em;
@@ -101,6 +107,18 @@
 	flex-shrink: 0;
 	color: var(--text-muted);
 	font-variant-numeric: tabular-nums;
+}
+/* The adopted close X: Obsidian positions it absolutely at the dialog corner
+   (and draws a large circle on phone); here it is an ordinary grid cell. */
+.outline-flashcards-close-slot { display: flex; justify-content: flex-end; align-items: center; min-width: 0; }
+.modal-container.outline-flashcards-overlay .modal.outline-flashcards-modal .outline-flashcards-close-slot .modal-close-button {
+	position: static;
+	inset: auto;
+	margin: 0;
+	transform: none;
+	display: flex;
+	align-items: center;
+	justify-content: center;
 }
 .outline-flashcards-header .clickable-icon.is-disabled {
 	opacity: 0.35;
