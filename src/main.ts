@@ -24,6 +24,8 @@ import { type Grade, buildQueue, dayKey, review } from "./schedule";
 /** Thrown inside vault.process to leave the note untouched. */
 class NoWrite extends Error {}
 
+const ERROR_LOG_FILE = "error-log.jsonl";
+
 const ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
 
 function randomBlockId(): BlockId {
@@ -182,8 +184,7 @@ export default class OutlineFlashcards extends Plugin {
 
 	/** Appends to review-log.jsonl. A failure only warns: the rating is already in data.json. */
 	private async appendLog(line: string) {
-		const dir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
-		const path = normalizePath(`${dir}/${REVIEW_LOG_FILE}`);
+		const path = normalizePath(`${this.pluginDir()}/${REVIEW_LOG_FILE}`);
 		const { adapter } = this.app.vault;
 		try {
 			if (await adapter.exists(path)) await adapter.append(path, line);
@@ -192,6 +193,48 @@ export default class OutlineFlashcards extends Plugin {
 			console.error(`Outline Flashcards: failed to append to ${path}`, error);
 			new Notice("Outline Flashcards: 復習ログを書けませんでした（評価は保存済み）");
 		}
+	}
+
+	/**
+	 * Appends one failure to error-log.jsonl so it can be read later. Keeps the
+	 * marker lines of the note (with line numbers) since those decide which line
+	 * a card is. Never throws.
+	 */
+	private async logError(e: { where: string; why: string; card: Card; content: string | null; error: unknown }) {
+		const markerLines =
+			e.content === null
+				? null
+				: e.content
+						.split("\n")
+						.map((text, i) => ({ i, text: text.replace(/\r$/, "") }))
+						.filter((l) => l.text.includes(this.data.settings.marker))
+						.slice(0, 200);
+		const entry = {
+			t: new Date().toISOString(),
+			v: this.manifest.version,
+			where: e.where,
+			why: e.why,
+			path: e.card.path,
+			question: e.card.question,
+			indent: e.card.indent,
+			line: e.card.line,
+			marker: this.data.settings.marker,
+			error: e.error === null ? null : String(e.error instanceof Error ? (e.error.stack ?? e.error.message) : e.error),
+			markerLines,
+		};
+		const path = normalizePath(`${this.pluginDir()}/${ERROR_LOG_FILE}`);
+		const { adapter } = this.app.vault;
+		try {
+			const line = JSON.stringify(entry) + "\n";
+			if (await adapter.exists(path)) await adapter.append(path, line);
+			else await adapter.write(path, line);
+		} catch (error) {
+			console.error(`Outline Flashcards: failed to append to ${path}`, error);
+		}
+	}
+
+	private pluginDir() {
+		return this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
 	}
 
 	/**
@@ -214,13 +257,18 @@ export default class OutlineFlashcards extends Plugin {
 	 * changes. Returns the id, or why it could not be written.
 	 */
 	private async writeBlockId(card: Card): Promise<BlockId | string> {
-		const fail = (why: string) => why;
+		const seen: { content: string | null; error: unknown } = { content: null, error: null };
+		const fail = (why: string) => {
+			void this.logError({ where: "blockId", why, card, content: seen.content, error: seen.error });
+			return why;
+		};
 		const file = this.app.vault.getAbstractFileByPath(card.path);
 		if (!(file instanceof TFile)) return fail("ノートが見つからない");
 		const taken = new Set<string>(this.index.cards().flatMap((c) => (c.blockId === null ? [] : [c.blockId])));
 		const outcome: { result: AppendResult | null } = { result: null };
 		try {
 			await this.app.vault.process(file, (content) => {
+				seen.content = content;
 				const inNote = blockIdsIn(content);
 				let newId = randomBlockId();
 				while (taken.has(newId) || inNote.has(newId)) newId = randomBlockId();
@@ -232,6 +280,7 @@ export default class OutlineFlashcards extends Plugin {
 		} catch (error) {
 			if (!(error instanceof NoWrite)) {
 				console.error(`Outline Flashcards: failed to write block id to ${card.path}`, error);
+				seen.error = error;
 				return fail("ノートに書き込めなかった");
 			}
 		}
