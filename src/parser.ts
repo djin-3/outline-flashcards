@@ -201,6 +201,24 @@ function subtree(lines: Line[], index: number, indent: number): BodyLine[] {
 	return body;
 }
 
+/**
+ * Keeps only the first level of a subtree: the shallowest items and the text
+ * or code that belongs to them. Deeper items are answers of their own cards.
+ */
+function firstLevel(body: BodyLine[]): BodyLine[] {
+	const min = Math.min(...body.flatMap((l) => (l.kind === "item" ? [l.indent] : [])));
+	if (!Number.isFinite(min)) return body;
+	const out: BodyLine[] = [];
+	let keep = true;
+	for (const l of body) {
+		if (l.kind === "item") keep = l.indent <= min;
+		if (keep) out.push(l);
+	}
+	while (out.at(-1)?.kind === "blank") out.pop();
+	while (out[0]?.kind === "blank") out.shift();
+	return out;
+}
+
 function renderSubtree(body: BodyLine[], marker: string): string {
 	const indents = body.flatMap((l) => (l.kind === "blank" ? [] : [l.indent]));
 	const min = Math.min(...indents);
@@ -274,7 +292,8 @@ function findCards(lines: Line[], marker: string): Found[] {
 /**
  * Parses outline cards from one note (`marker` defaults to `;;`).
  * - `- Q ;; A` → answer A.
- * - `- Q ;;` → answer is the item's whole subtree (markers and block ids stripped).
+ * - `- Q ;;` → answer is the item's direct children only (markers and block ids
+ *   stripped); deeper items show up as the answer of their own card.
  * - A trailing ` ^id` is the card's block id and is not part of Q or A.
  * Nested items with the marker become their own cards too.
  * Code blocks, frontmatter and `%%comments%%` are ignored.
@@ -290,7 +309,7 @@ export function parseCards(path: string, source: string, marker: string = DEFAUL
 		if (answer === "") {
 			const body = subtree(lines, f.line, f.indent);
 			if (body.length === 0) continue;
-			answer = renderSubtree(body, marker);
+			answer = renderSubtree(firstLevel(body), marker);
 		}
 		const legacy = legacyId(path, f.question);
 		const key: RecordKey = f.blockId ?? legacy;

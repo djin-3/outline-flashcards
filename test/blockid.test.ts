@@ -22,7 +22,7 @@ describe("block ids in the parser", () => {
 		const src = ["- 親 ;; ^p00001", "  - 子 ^c00001", "  - 子2 ;; ^c00002", "    - 孫 ^g00001"].join("\n");
 		const cards = parseCards("n.md", src);
 		expect(cards.map((c) => [c.question, c.answer, c.blockId])).toEqual([
-			["親", "- 子\n- 子2\n  - 孫", "p00001"],
+			["親", "- 子\n- 子2", "p00001"],
 			["子2", "- 孫", "c00002"],
 		]);
 	});

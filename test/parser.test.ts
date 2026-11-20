@@ -8,17 +8,30 @@ describe("parseCards", () => {
 		expect(qa("- 首都は？ ;; 東京")).toEqual([["首都は？", "東京"]]);
 	});
 
-	it("uses the child subtree when the right side is empty", () => {
+	it("uses only the direct children when the right side is empty", () => {
 		const src = ["- 三原色 ;;", "  - 赤", "  - 緑", "    - 補足", "  - 青", "- 次の項目"].join("\n");
-		expect(qa(src)).toEqual([["三原色", "- 赤\n- 緑\n  - 補足\n- 青"]]);
+		expect(qa(src)).toEqual([["三原色", "- 赤\n- 緑\n- 青"]]);
 	});
 
 	it("chains nested cards and strips markers from the parent answer", () => {
 		const src = ["- 問題 ;;", "\t- 答え", "\t- 答え2 ;;", "\t\t- 答え2の答え"].join("\n");
 		expect(qa(src)).toEqual([
-			["問題", "- 答え\n- 答え2\n\t- 答え2の答え"],
+			["問題", "- 答え\n- 答え2"],
 			["答え2", "- 答え2の答え"],
 		]);
+	});
+
+	it("shows one level only, as in テスト ;; / テスト1 / テスト2 ;; / テスト3", () => {
+		const src = ["- テスト ;;", "", "  - テスト1", "  - テスト2 ;;", "    - テスト3"].join("\n");
+		expect(qa(src)).toEqual([
+			["テスト", "- テスト1\n- テスト2"],
+			["テスト2", "- テスト3"],
+		]);
+	});
+
+	it("keeps text that belongs to a direct child", () => {
+		const src = ["- Q ;;", "  - a", "    続きの行", "  - b", "    - 深い"].join("\n");
+		expect(qa(src)).toEqual([["Q", "- a\n  続きの行\n- b"]]);
 	});
 
 	it("shows inline child cards as 'Q → A' inside the parent answer", () => {
@@ -84,17 +97,10 @@ describe("parseCards", () => {
 		expect(cards[0]?.[1]).toBe(
 			[
 				"- 動機",
-				"  - 目的が曖昧",
-				"  - 成果が見えない",
-				"    - 記録を残していない",
-				"    - 比較対象がない",
 				"- 環境",
-				"  - 時間 → 通勤が長い",
-				"  - 場所",
-				"",
-				"  - 道具が散らかっている",
 			].join("\n"),
 		);
+		expect(cards[1]?.[1]).toBe("- 目的が曖昧\n- 成果が見えない");
 		expect(cards[2]?.[1]).toBe("- 記録を残していない\n- 比較対象がない");
 		expect(cards[3]?.[1]).toBe("- 時間 → 通勤が長い\n- 場所\n\n- 道具が散らかっている");
 	});
