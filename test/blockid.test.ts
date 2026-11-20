@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseData } from "../src/data";
-import { type BlockId, type Card, appendBlockId, dedupeAcrossNotes, isBlockId, legacyId, parseCards } from "../src/parser";
+import { type BlockId, type Card, DEFAULT_SYNTAX, appendBlockId, dedupeAcrossNotes, isBlockId, legacyId, parseCards } from "../src/parser";
 import { migrateLegacy, moveLegacyKeys, stateOf, unusedKeys, withReview } from "../src/records";
 import { buildQueue, fromSm2, review } from "../src/schedule";
 
@@ -58,7 +58,7 @@ describe("appendBlockId", () => {
 	const note = ["# 見出し", "- 親 ;;", "\t- 子 ;; 答え", "\t- 別", "- 子 ;; 同名だが浅い", "最後の行  "].join("\n");
 
 	it("appends ' ^id' to the target line only", () => {
-		const r = appendBlockId({ content: note, question: "子", indent: 4, marker: ";;", newId: id("new001") });
+		const r = appendBlockId({ content: note, card: { kind: "outline", question: "子", indent: 4 }, syntax: DEFAULT_SYNTAX, newId: id("new001") });
 		expect(r.kind).toBe("added");
 		if (r.kind !== "added") return;
 		const before = note.split("\n");
@@ -70,34 +70,34 @@ describe("appendBlockId", () => {
 
 	it("finds the line again after lines above were added", () => {
 		const shifted = `メモ\nメモ2\n${note}`;
-		const r = appendBlockId({ content: shifted, question: "親", indent: 0, marker: ";;", newId: id("new002") });
+		const r = appendBlockId({ content: shifted, card: { kind: "outline", question: "親", indent: 0 }, syntax: DEFAULT_SYNTAX, newId: id("new002") });
 		expect(r.kind === "added" && r.content.split("\n")[3]).toBe("- 親 ;; ^new002");
 	});
 
 	it("keeps CRLF line endings and trailing text untouched", () => {
 		const crlf = "- Q ;; A %%memo%%\r\n- R ;; B\r\n";
-		const r = appendBlockId({ content: crlf, question: "Q", indent: 0, marker: ";;", newId: id("new003") });
+		const r = appendBlockId({ content: crlf, card: { kind: "outline", question: "Q", indent: 0 }, syntax: DEFAULT_SYNTAX, newId: id("new003") });
 		expect(r.kind === "added" && r.content).toBe("- Q ;; A %%memo%% ^new003\r\n- R ;; B\r\n");
 	});
 
 	it("returns an existing id instead of writing", () => {
-		const r = appendBlockId({ content: "- Q ;; A ^mine01", question: "Q", indent: 0, marker: ";;", newId: id("new004") });
+		const r = appendBlockId({ content: "- Q ;; A ^mine01", card: { kind: "outline", question: "Q", indent: 0 }, syntax: DEFAULT_SYNTAX, newId: id("new004") });
 		expect(r).toEqual({ kind: "existing", blockId: "mine01" });
 	});
 
 	it("does not write when the target is ambiguous or missing", () => {
 		const twice = "- Q ;; A\n- Q ;; B";
-		expect(appendBlockId({ content: twice, question: "Q", indent: 0, marker: ";;", newId: id("new005") }).kind).toBe("ambiguous");
-		expect(appendBlockId({ content: twice, question: "直した", indent: 0, marker: ";;", newId: id("new005") }).kind).toBe("notFound");
+		expect(appendBlockId({ content: twice, card: { kind: "outline", question: "Q", indent: 0 }, syntax: DEFAULT_SYNTAX, newId: id("new005") }).kind).toBe("ambiguous");
+		expect(appendBlockId({ content: twice, card: { kind: "outline", question: "直した", indent: 0 }, syntax: DEFAULT_SYNTAX, newId: id("new005") }).kind).toBe("notFound");
 		// Inside a code block or comment it is not a card line.
 		const hidden = "```\n- Q ;; A\n```\n%%\n- R ;; B\n%%";
-		expect(appendBlockId({ content: hidden, question: "Q", indent: 0, marker: ";;", newId: id("new005") }).kind).toBe("notFound");
-		expect(appendBlockId({ content: hidden, question: "R", indent: 0, marker: ";;", newId: id("new005") }).kind).toBe("notFound");
+		expect(appendBlockId({ content: hidden, card: { kind: "outline", question: "Q", indent: 0 }, syntax: DEFAULT_SYNTAX, newId: id("new005") }).kind).toBe("notFound");
+		expect(appendBlockId({ content: hidden, card: { kind: "outline", question: "R", indent: 0 }, syntax: DEFAULT_SYNTAX, newId: id("new005") }).kind).toBe("notFound");
 	});
 
 	it("refuses when the id would land inside an open comment", () => {
 		const open = "- Q ;; A %%start\nstill comment%%";
-		expect(appendBlockId({ content: open, question: "Q", indent: 0, marker: ";;", newId: id("new006") }).kind).toBe("notFound");
+		expect(appendBlockId({ content: open, card: { kind: "outline", question: "Q", indent: 0 }, syntax: DEFAULT_SYNTAX, newId: id("new006") }).kind).toBe("notFound");
 	});
 });
 

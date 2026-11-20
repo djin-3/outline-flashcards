@@ -13,7 +13,7 @@ import {
 	getAllTags,
 } from "obsidian";
 import { CardIndex } from "./card-index";
-import { DEFAULT_SETTINGS, PluginData, isValidMarker, parseData } from "./data";
+import { DEFAULT_SETTINGS, PluginData, isValidMarker, parseData, parseLineList, syntaxOf } from "./data";
 import { hasWantedTag, isExcluded, parseFolderList, parseTagList } from "./filter";
 import { type AppendResult, type BlockId, type Card, appendBlockId, blockIdsIn, isBlockId } from "./parser";
 import { migrateLegacy, moveLegacyKeys, stateOf, unusedKeys, withReview } from "./records";
@@ -52,7 +52,7 @@ export default class OutlineFlashcards extends Plugin {
 
 	async onload() {
 		this.data = parseData(await this.loadData());
-		this.index = new CardIndex(this.app.vault, () => this.data.settings.marker);
+		this.index = new CardIndex(this.app.vault, () => syntaxOf(this.data.settings));
 		this.registerEditorExtension(flashField);
 
 		const ribbon = this.addRibbonIcon("layers", "Outline Flashcards: 全ノートを復習", () => {
@@ -355,13 +355,15 @@ export default class OutlineFlashcards extends Plugin {
 	 * a card is. Never throws.
 	 */
 	private async logError(e: { where: string; why: string; card: Card; content: string | null; error: unknown }) {
+		const syntax = syntaxOf(this.data.settings);
+		const markers = [syntax.marker, ...syntax.separators, ...syntax.stops];
 		const markerLines =
 			e.content === null
 				? null
 				: e.content
 						.split("\n")
 						.map((text, i) => ({ i, text: text.replace(/\r$/, "") }))
-						.filter((l) => l.text.includes(this.data.settings.marker))
+						.filter((l) => markers.some((m) => l.text.includes(m)))
 						.slice(0, 200);
 		const entry = {
 			t: new Date().toISOString(),
@@ -370,9 +372,12 @@ export default class OutlineFlashcards extends Plugin {
 			why: e.why,
 			path: e.card.path,
 			question: e.card.question,
+			kind: e.card.kind,
 			indent: e.card.indent,
 			line: e.card.line,
-			marker: this.data.settings.marker,
+			marker: syntax.marker,
+			separators: syntax.separators,
+			stops: syntax.stops,
 			error: e.error === null ? null : String(e.error instanceof Error ? (e.error.stack ?? e.error.message) : e.error),
 			markerLines,
 		};
@@ -427,7 +432,7 @@ export default class OutlineFlashcards extends Plugin {
 				const inNote = blockIdsIn(content);
 				let newId = randomBlockId();
 				while (taken.has(newId) || inNote.has(newId)) newId = randomBlockId();
-				const result = appendBlockId({ content, question: card.question, indent: card.indent, marker: this.data.settings.marker, newId });
+				const result = appendBlockId({ content, card, syntax: syntaxOf(this.data.settings), newId });
 				outcome.result = result;
 				if (result.kind === "added") return result.content;
 				throw new NoWrite();
@@ -546,7 +551,7 @@ class SettingsTab extends PluginSettingTab {
 			await this.plugin.save();
 			this.plugin.requestBadgeRefresh();
 		};
-		// The marker changes what is a card, so it needs a full re-read; filters only re-filter.
+		// The marker, separator and stop change what is a card, so it needs a full re-read; filters only re-filter.
 		const reloadMarker = debounce(() => void this.plugin.index.reload().then(() => this.plugin.refreshBadge()), 1000, true);
 		containerEl.empty();
 		new Setting(containerEl)
@@ -561,6 +566,55 @@ class SettingsTab extends PluginSettingTab {
 					}
 				}),
 			);
+		const lineSetting = (name: string, desc: string, get: () => string, set: (v: string) => void) =>
+			new Setting(containerEl)
+				.setName(name)
+				.setDesc(desc)
+				.addText((text) =>
+					text.setValue(get()).onChange((value) => {
+						const v = value.trim();
+						if (v === "" || v === get()) return;
+						void update(() => set(v));
+						reloadMarker();
+					}),
+				);
+		const aliasSetting = (name: string, desc: string, get: () => string[], set: (v: string[]) => void) =>
+			new Setting(containerEl)
+				.setName(name)
+				.setDesc(desc)
+				.addTextArea((text) =>
+					text
+						.setPlaceholder("%% flash card %%\n<!-- card -->")
+						.setValue(get().join("\n"))
+						.onChange((value) => {
+							void update(() => set(parseLineList(value)));
+							reloadMarker();
+						}),
+				);
+		lineSetting(
+			"複数行カードの区切り",
+			`この文字だけの行より上が問題、下が答え。行末の ^ID は付いていてよい。既定 ${DEFAULT_SETTINGS.separator}。`,
+			() => settings.separator,
+			(v) => (settings.separator = v),
+		);
+		lineSetting(
+			"複数行カードの終わり",
+			`この文字だけの行で答えが終わり、次の問題がその下から始まる。既定 ${DEFAULT_SETTINGS.stop}。`,
+			() => settings.stop,
+			(v) => (settings.stop = v),
+		);
+		aliasSetting(
+			"区切りの別名",
+			"1行に1つ。この文字だけの行も区切りになる。%% flash card %% や <!-- card --> のようなコメントを書けば、ノートの見た目に出ない。中身ではなく、書いた文字と行全体が同じかで判断する。",
+			() => settings.separatorAliases,
+			(v) => (settings.separatorAliases = v),
+		);
+		aliasSetting(
+			"終わりの別名",
+			"1行に1つ。この文字だけの行も終わりになる。",
+			() => settings.stopAliases,
+			(v) => (settings.stopAliases = v),
+		);
 		new Setting(containerEl)
 			.setName("1日の新規カード上限")
 			.setDesc(`1日に初めて出すカードの枚数。既定 ${DEFAULT_SETTINGS.newPerDay}。`)

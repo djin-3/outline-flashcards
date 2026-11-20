@@ -1,6 +1,6 @@
 // In-memory cache of parsed cards per note. Reads with cachedRead only.
 import { Notice, TFile, Vault } from "obsidian";
-import { type Card, dedupeAcrossNotes, parseCards } from "./parser";
+import { type Card, type Syntax, dedupeAcrossNotes, mayHaveCards, parseCards } from "./parser";
 
 type Entry = { mtime: number; cards: Card[] };
 
@@ -13,7 +13,7 @@ export class CardIndex {
 
 	constructor(
 		private readonly vault: Vault,
-		private readonly marker: () => string,
+		private readonly syntax: () => Syntax,
 	) {}
 
 	/** Reads every note once. Later calls reuse the result until `reload`. */
@@ -22,7 +22,7 @@ export class CardIndex {
 		return this.loading;
 	}
 
-	/** Drops everything and reads the whole vault again (e.g. marker changed). */
+	/** Drops everything and reads the whole vault again (e.g. card syntax changed). */
 	reload(): Promise<void> {
 		this.loading = this.readAll();
 		return this.loading;
@@ -60,8 +60,8 @@ export class CardIndex {
 		try {
 			const text = await this.vault.cachedRead(file);
 			if (this.generation.get(file.path) !== gen) return true;
-			const marker = this.marker();
-			const cards = text.includes(marker) ? parseCards(file.path, text, marker) : [];
+			const syntax = this.syntax();
+			const cards = mayHaveCards(text, syntax) ? parseCards(file.path, text, syntax) : [];
 			this.notes.set(file.path, { mtime: file.stat.mtime, cards });
 			this.all = null;
 			return true;

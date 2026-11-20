@@ -12,7 +12,7 @@ import { GRADES, type Grade } from "./schedule";
 export function relocate(card: Card, noteCards: readonly Card[]): Card | null {
 	if (card.blockId !== null) return noteCards.find((c) => c.blockId === card.blockId) ?? null;
 	const wanted = normalizeQuestion(card.question);
-	const matches = noteCards.filter((c) => c.blockId === null && normalizeQuestion(c.question) === wanted);
+	const matches = noteCards.filter((c) => c.kind === card.kind && c.blockId === null && normalizeQuestion(c.question) === wanted);
 	const rank = (c: Card) => (c.indent === card.indent ? 0 : 1_000_000) + Math.abs(c.line - card.line);
 	return [...matches].sort((a, b) => rank(a) - rank(b))[0] ?? null;
 }

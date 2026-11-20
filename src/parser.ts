@@ -1,4 +1,9 @@
-// Pure outline parser: no Obsidian imports, so it runs under node tests.
+// Pure card parser: no Obsidian imports, so it runs under node tests.
+// Two kinds of card live side by side in a note:
+// - outline: a list item with the marker (`- Q ;; A`, or `- Q ;;` + children);
+// - multi: free text, a separator line (`;;;`), more text, until a stop line (`__`).
+// Neither kind hides the other: an outline card inside a multi card's text
+// stays its own card.
 
 /** Obsidian block id (`^abc123` without the caret). Unique across the vault. */
 export type BlockId = string & { readonly __brand: "BlockId" };
@@ -7,7 +12,10 @@ export type LegacyId = string & { readonly __brand: "LegacyId" };
 /** Key into the saved review records. */
 export type RecordKey = BlockId | LegacyId;
 
+export type CardKind = "outline" | "multi";
+
 export type Card = {
+	kind: CardKind;
 	/** Record key: the block id once written, else the legacy id. */
 	key: RecordKey;
 	blockId: BlockId | null;
@@ -15,19 +23,36 @@ export type Card = {
 	path: string;
 	question: string;
 	answer: string;
-	/** 0-based line of the question in the note. */
+	/** 0-based line of the question item (outline) or of the separator line (multi). */
 	line: number;
-	/** Indent column of the question item (tab = 4). */
+	/** Indent column of the question item (tab = 4); 0 for multi cards. */
 	indent: number;
 };
 
-type Line =
+/**
+ * What marks a card. `separators` and `stops` are whole-line strings: a line
+ * whose trimmed text (minus a trailing ` ^id`) equals one of them. The first
+ * of each is the main one from settings; the rest are aliases such as
+ * `%% flash card %%`, matched as typed, never by reading the comment.
+ */
+export type Syntax = { marker: string; separators: readonly string[]; stops: readonly string[] };
+
+export const DEFAULT_MARKER = ";;";
+export const DEFAULT_SEPARATOR = ";;;";
+export const DEFAULT_STOP = "__";
+export const DEFAULT_SYNTAX: Syntax = { marker: DEFAULT_MARKER, separators: [DEFAULT_SEPARATOR], stops: [DEFAULT_STOP] };
+
+/** Where a line sits: frontmatter, starting inside an open `%%` comment, or ordinary text. */
+type Zone = "front" | "comment" | "body";
+
+type Line = (
 	| { kind: "item"; indent: number; text: string; raw: string }
 	| { kind: "text"; indent: number; raw: string }
 	| { kind: "blank"; raw: string }
 	/** Only a `%%comment%%`: like blank, but not shown in answers. */
 	| { kind: "hidden"; raw: string }
-	| { kind: "code"; indent: number; raw: string };
+	| { kind: "code"; indent: number; raw: string }
+) & { source: string; zone: Zone };
 
 const TAB_WIDTH = 4;
 const ITEM = /^([ \t]*)(?:[-*+]|\d+[.)])[ \t]+(.*)$/;
@@ -42,8 +67,6 @@ export function indentOf(raw: string): number {
 	}
 	return col;
 }
-
-export const DEFAULT_MARKER = ";;";
 
 /**
  * Removes Obsidian `%%comments%%` from one line. `inComment` carries an open
@@ -88,31 +111,32 @@ function classify(source: string): Line[] {
 		const end = lines.indexOf("---", 1);
 		if (end > 0) start = end + 1;
 	}
-	const out: Line[] = lines.slice(0, start).map((raw) => ({ kind: "blank", raw }));
+	const out: Line[] = lines.slice(0, start).map((raw) => ({ kind: "blank", raw, source: raw, zone: "front" }));
 	let fence: string | null = null;
 	let inComment = false;
 	for (const source of lines.slice(start)) {
+		const zone: Zone = inComment ? "comment" : "body";
 		const fenceMatch = FENCE.exec(source);
 		if (fence !== null) {
-			out.push({ kind: "code", indent: indentOf(source), raw: source });
+			out.push({ kind: "code", indent: indentOf(source), raw: source, source, zone });
 			if (fenceMatch?.[1] === fence) fence = null;
 			continue;
 		}
 		if (!inComment && fenceMatch?.[1] !== undefined) {
 			fence = fenceMatch[1];
-			out.push({ kind: "code", indent: indentOf(source), raw: source });
+			out.push({ kind: "code", indent: indentOf(source), raw: source, source, zone });
 			continue;
 		}
 		const stripped = stripComments(source, inComment);
 		inComment = stripped.inComment;
 		const raw = stripped.visible;
 		if (raw.trim() === "") {
-			out.push({ kind: source.trim() === "" ? "blank" : "hidden", raw });
+			out.push({ kind: source.trim() === "" ? "blank" : "hidden", raw, source, zone });
 			continue;
 		}
 		const item = ITEM.exec(raw);
-		if (item) out.push({ kind: "item", indent: indentOf(raw), text: item[2] ?? "", raw });
-		else out.push({ kind: "text", indent: indentOf(raw), raw });
+		if (item) out.push({ kind: "item", indent: indentOf(raw), text: item[2] ?? "", raw, source, zone });
+		else out.push({ kind: "text", indent: indentOf(raw), raw, source, zone });
 	}
 	return out;
 }
@@ -275,11 +299,14 @@ export function pathOfLegacyId(id: LegacyId): string {
 	return id.slice(0, id.lastIndexOf("#"));
 }
 
-/** Every card item in a note, before any de-duplication. */
-type Found = { line: number; indent: number; question: string; inline: string; blockId: BlockId | null };
+/** Every card in a note, before any de-duplication. */
+type Found = { kind: CardKind; line: number; indent: number; question: string; answer: string; blockId: BlockId | null };
 
-function findCards(lines: Line[], marker: string): Found[] {
-	const found: Found[] = [];
+/** Outline cards: `inline` is the text after the marker ("" = answer from children). */
+type FoundOutline = { line: number; indent: number; question: string; inline: string; blockId: BlockId | null };
+
+function findOutline(lines: Line[], marker: string): FoundOutline[] {
+	const found: FoundOutline[] = [];
 	lines.forEach((line, index) => {
 		if (line.kind !== "item") return;
 		const { text, blockId } = takeBlockId(line.text);
@@ -289,35 +316,105 @@ function findCards(lines: Line[], marker: string): Found[] {
 	return found;
 }
 
+type Mark = { kind: "separator"; blockId: BlockId | null } | { kind: "stop" };
+
 /**
- * Parses outline cards from one note (`marker` defaults to `;;`).
+ * A separator or stop line: the whole trimmed line (minus a trailing ` ^id`)
+ * equals a configured string. Never in frontmatter, code blocks, or inside a
+ * `%%` comment opened on an earlier line.
+ */
+function markOf(line: Line, syntax: Syntax): Mark | null {
+	if (line.zone !== "body" || line.kind === "code") return null;
+	const { text, blockId } = takeBlockId(line.source.trim());
+	const t = text.trim();
+	if (t === "") return null;
+	if (syntax.separators.includes(t)) return { kind: "separator", blockId };
+	if (syntax.stops.includes(t)) return { kind: "stop" };
+	return null;
+}
+
+/** Lines [from, to) as written, blank lines at both ends dropped. */
+function textOf(lines: Line[], from: number, to: number): string {
+	const part = lines.slice(from, to).map((l) => l.source);
+	while (part[0]?.trim() === "") part.shift();
+	while (part.at(-1)?.trim() === "") part.pop();
+	return part.join("\n");
+}
+
+/**
+ * Multi-line cards. The question runs from the note start (after frontmatter)
+ * or the line after the last stop line, up to a separator line; the answer
+ * from there to the next stop line or the note end. A separator inside an
+ * open answer is ignored (it stays in the answer text), so chained cards need
+ * a stop line between them. Empty question or answer: no card.
+ */
+function findMulti(lines: Line[], syntax: Syntax): Found[] {
+	const found: Found[] = [];
+	let questionFrom = lines.findIndex((l) => l.zone !== "front");
+	if (questionFrom < 0) return found;
+	let open: { line: number; question: string; blockId: BlockId | null } | null = null;
+	const close = (end: number) => {
+		if (open === null) return;
+		const answer = textOf(lines, open.line + 1, end);
+		if (answer !== "") found.push({ kind: "multi", indent: 0, answer, ...open });
+		open = null;
+	};
+	lines.forEach((line, i) => {
+		const mark = markOf(line, syntax);
+		if (mark?.kind === "stop") {
+			close(i);
+			questionFrom = i + 1;
+		} else if (mark?.kind === "separator" && open === null) {
+			const question = textOf(lines, questionFrom, i);
+			if (question !== "") open = { line: i, question, blockId: mark.blockId };
+		}
+	});
+	close(lines.length);
+	return found;
+}
+
+function findCards(lines: Line[], syntax: Syntax): Found[] {
+	const outline = findOutline(lines, syntax.marker).flatMap((f): Found[] => {
+		let answer = f.inline;
+		if (answer === "") {
+			const body = subtree(lines, f.line, f.indent);
+			if (body.length === 0) return [];
+			answer = renderSubtree(firstLevel(body), syntax.marker);
+		}
+		return [{ kind: "outline", line: f.line, indent: f.indent, question: f.question, answer, blockId: f.blockId }];
+	});
+	return [...outline, ...findMulti(lines, syntax)].sort((a, b) => a.line - b.line);
+}
+
+/**
+ * Parses the cards of one note (see the top of this file for both kinds).
+ * Outline cards:
  * - `- Q ;; A` → answer A.
  * - `- Q ;;` → answer is the item's direct children only (markers and block ids
  *   stripped); deeper items show up as the answer of their own card.
- * - A trailing ` ^id` is the card's block id and is not part of Q or A.
- * Nested items with the marker become their own cards too.
+ * - Nested items with the marker become their own cards too.
+ * Multi cards: see findMulti; the block id sits on the separator line.
+ * A trailing ` ^id` is the card's block id and is not part of Q or A.
  * Code blocks, frontmatter and `%%comments%%` are ignored.
  * Within a note, a repeated block id, or a repeated question with no block id,
  * keeps only the first card.
  */
-export function parseCards(path: string, source: string, marker: string = DEFAULT_MARKER): Card[] {
-	const lines = classify(source);
+export function parseCards(path: string, source: string, syntax: Syntax = DEFAULT_SYNTAX): Card[] {
 	const cards: Card[] = [];
 	const seen = new Set<RecordKey>();
-	for (const f of findCards(lines, marker)) {
-		let answer = f.inline;
-		if (answer === "") {
-			const body = subtree(lines, f.line, f.indent);
-			if (body.length === 0) continue;
-			answer = renderSubtree(firstLevel(body), marker);
-		}
+	for (const f of findCards(classify(source), syntax)) {
 		const legacy = legacyId(path, f.question);
 		const key: RecordKey = f.blockId ?? legacy;
 		if (seen.has(key)) continue;
 		seen.add(key);
-		cards.push({ key, blockId: f.blockId, legacyId: legacy, path, question: f.question, answer, line: f.line, indent: f.indent });
+		cards.push({ kind: f.kind, key, blockId: f.blockId, legacyId: legacy, path, question: f.question, answer: f.answer, line: f.line, indent: f.indent });
 	}
 	return cards;
+}
+
+/** Whether a note could hold a card at all (cheap check before parsing). */
+export function mayHaveCards(source: string, syntax: Syntax): boolean {
+	return [syntax.marker, ...syntax.separators].some((m) => source.includes(m));
 }
 
 export type AppendResult =
@@ -327,22 +424,22 @@ export type AppendResult =
 	| { kind: "ambiguous" };
 
 /**
- * Gives the card with this question and indent a block id by appending
- * ` ^id` to the end of its line. Nothing else in `content` changes.
- * The line is looked up again in `content`, so shifted line numbers are fine.
- * If the line already ends with a block id, that id is returned instead.
+ * Gives the card of this kind, question and indent a block id by appending
+ * ` ^id` to the end of its line (the item line, or the separator line of a
+ * multi card). Nothing else in `content` changes. The line is looked up again
+ * in `content`, so shifted line numbers are fine. If the line already ends
+ * with a block id, that id is returned instead.
  */
 export function appendBlockId(args: {
 	content: string;
-	question: string;
-	indent: number;
-	marker: string;
+	card: Pick<Card, "kind" | "question" | "indent">;
+	syntax: Syntax;
 	newId: BlockId;
 }): AppendResult {
-	const { content, marker, newId } = args;
-	const wanted = normalizeQuestion(args.question);
-	const matches = findCards(classify(content), marker).filter(
-		(f) => f.indent === args.indent && normalizeQuestion(f.question) === wanted,
+	const { content, card, syntax, newId } = args;
+	const wanted = normalizeQuestion(card.question);
+	const matches = findCards(classify(content), syntax).filter(
+		(f) => f.kind === card.kind && f.indent === card.indent && normalizeQuestion(f.question) === wanted,
 	);
 	const [target] = matches;
 	if (target === undefined) return { kind: "notFound" };
@@ -356,7 +453,7 @@ export function appendBlockId(args: {
 	lines[target.line] = `${raw.slice(0, raw.length - cr.length)} ^${newId}${cr}`;
 	const next = lines.join("\n");
 	// e.g. a line ending inside an open %% comment: the id would not be read back.
-	const check = findCards(classify(next), marker).find((f) => f.line === target.line);
+	const check = findCards(classify(next), syntax).find((f) => f.line === target.line && f.kind === card.kind);
 	if (check?.blockId !== newId) return { kind: "notFound" };
 	return { kind: "added", content: next, blockId: newId };
 }

@@ -135,7 +135,18 @@ describe("parseData", () => {
 
 	it("reads 0.1.0 data and keeps marker/filter settings", () => {
 		const old = parseData({ settings: { newPerDay: 7 }, states: {}, newToday: { day: "2026-11-19", count: 2 } });
-		expect(old.settings).toEqual({ newPerDay: 7, marker: ";;", tags: [], excludedFolders: [] });
+		expect(old.settings).toEqual({
+			newPerDay: 7,
+			marker: ";;",
+			separator: ";;;",
+			stop: "__",
+			separatorAliases: [],
+			stopAliases: [],
+			tags: [],
+			excludedFolders: [],
+		});
+		const multi = parseData({ settings: { separator: " ---card--- ", stop: "", separatorAliases: ["%% flash card %%", " ", "%% flash card %%", 3] } });
+		expect(multi.settings).toMatchObject({ separator: "---card---", stop: "__", separatorAliases: ["%% flash card %%"] });
 		const d = parseData({ settings: { marker: "::", tags: ["#Cards"], excludedFolders: ["/Archive/"] } });
 		expect(d.settings).toMatchObject({ marker: "::", tags: ["cards"], excludedFolders: ["Archive"] });
 		expect(parseData({ settings: { marker: "a b" } }).settings.marker).toBe(";;");

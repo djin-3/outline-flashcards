@@ -1,10 +1,18 @@
 // Plugin data shape and its parse from data.json (the only boundary for saved state).
 import { parseFolderList, parseTagList, type NoteFilter } from "./filter";
-import { DEFAULT_MARKER } from "./parser";
+import { DEFAULT_MARKER, DEFAULT_SEPARATOR, DEFAULT_STOP, type Syntax } from "./parser";
 import { type States, isRecordKey } from "./records";
 import { type ReviewState, fromSm2, parseFsrsState } from "./schedule";
 
-export type Settings = NoteFilter & { newPerDay: number; marker: string };
+export type Settings = NoteFilter & {
+	newPerDay: number;
+	marker: string;
+	/** Multi-line cards: whole-line separator and stop strings, plus aliases (e.g. `%% flash card %%`). */
+	separator: string;
+	stop: string;
+	separatorAliases: string[];
+	stopAliases: string[];
+};
 
 /**
  * 1 = 0.1–0.2 (no field; keys are legacy `path#hash`).
@@ -21,7 +29,28 @@ export type PluginData = {
 	newToday: { day: string; count: number };
 };
 
-export const DEFAULT_SETTINGS: Settings = { newPerDay: 20, marker: DEFAULT_MARKER, tags: [], excludedFolders: [] };
+export const DEFAULT_SETTINGS: Settings = {
+	newPerDay: 20,
+	marker: DEFAULT_MARKER,
+	separator: DEFAULT_SEPARATOR,
+	stop: DEFAULT_STOP,
+	separatorAliases: [],
+	stopAliases: [],
+	tags: [],
+	excludedFolders: [],
+};
+
+/** A whole-line string: non-empty once trimmed. Spaces inside are fine (`%% flash card %%`). */
+export function parseLineList(text: string): string[] {
+	return [...new Set(text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== ""))];
+}
+
+/** The parser's view of the settings. A string set as both separator and stop counts as separator only. */
+export function syntaxOf(settings: Settings): Syntax {
+	const separators = [...new Set([settings.separator, ...settings.separatorAliases])];
+	const stops = [...new Set([settings.stop, ...settings.stopAliases])].filter((s) => !separators.includes(s));
+	return { marker: settings.marker, separators, stops };
+}
 
 /** A marker is any non-empty text without whitespace. */
 export function isValidMarker(text: string): boolean {
@@ -53,6 +82,10 @@ function parseState(value: unknown): ReviewState | null {
 	return fromSm2({ due, interval, ease, reps, lapses });
 }
 
+function lineSetting(value: unknown, fallback: string): string {
+	return typeof value === "string" && value.trim() !== "" ? value.trim() : fallback;
+}
+
 /** Parses raw data.json; anything malformed falls back to defaults or is dropped. */
 export function parseData(raw: unknown): PluginData {
 	const data = isRecord(raw) ? raw : {};
@@ -72,6 +105,10 @@ export function parseData(raw: unknown): PluginData {
 		settings: {
 			newPerDay: newPerDay !== null && newPerDay >= 0 ? Math.floor(newPerDay) : DEFAULT_SETTINGS.newPerDay,
 			marker: typeof settings.marker === "string" && isValidMarker(settings.marker) ? settings.marker : DEFAULT_MARKER,
+			separator: lineSetting(settings.separator, DEFAULT_SEPARATOR),
+			stop: lineSetting(settings.stop, DEFAULT_STOP),
+			separatorAliases: parseLineList(strings(settings.separatorAliases).join("\n")),
+			stopAliases: parseLineList(strings(settings.stopAliases).join("\n")),
 			tags: parseTagList(strings(settings.tags).join(",")),
 			excludedFolders: parseFolderList(strings(settings.excludedFolders).join("\n")),
 		},

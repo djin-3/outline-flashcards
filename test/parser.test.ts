@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { legacyId, parseCards } from "../src/parser";
+import { DEFAULT_SYNTAX, legacyId, parseCards } from "../src/parser";
 
 const qa = (src: string) => parseCards("note.md", src).map((c) => [c.question, c.answer]);
 
@@ -138,18 +138,18 @@ describe("parseCards", () => {
 
 	it("follows a configured marker, escaped as plain text", () => {
 		const src = ["- Q1 :: A1", "- Q2 ;; A2", "- Q3 ?? A3", "- std::vector", "- a.b x.y"].join("\n");
-		const with_ = (marker: string) => parseCards("n.md", src, marker).map((c) => c.question);
+		const with_ = (marker: string) => parseCards("n.md", src, { ...DEFAULT_SYNTAX, marker }).map((c) => c.question);
 		expect(with_("::")).toEqual(["Q1"]);
 		expect(with_(";;")).toEqual(["Q2"]);
 		expect(with_("??")).toEqual(["Q3"]);
 		// "." is not a regex wildcard: "a.b" is word.word, "x.y" too, so nothing here.
 		expect(with_(".")).toEqual([]);
-		expect(parseCards("n.md", "- 問題 . 答え", ".").map((c) => c.answer)).toEqual(["答え"]);
+		expect(parseCards("n.md", "- 問題 . 答え", { ...DEFAULT_SYNTAX, marker: "." }).map((c) => c.answer)).toEqual(["答え"]);
 	});
 
 	it("keeps card ids when only the marker changes", () => {
-		const before = parseCards("n.md", "- 問題 :: 答え\n- 親 ::\n  - 子", "::").map((c) => c.key);
-		const after = parseCards("n.md", "- 問題 ;; 答え\n- 親 ;;\n  - 子", ";;").map((c) => c.key);
+		const before = parseCards("n.md", "- 問題 :: 答え\n- 親 ::\n  - 子", { ...DEFAULT_SYNTAX, marker: "::" }).map((c) => c.key);
+		const after = parseCards("n.md", "- 問題 ;; 答え\n- 親 ;;\n  - 子", DEFAULT_SYNTAX).map((c) => c.key);
 		expect(after).toEqual(before);
 	});
 });
