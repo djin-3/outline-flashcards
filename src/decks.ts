@@ -61,3 +61,29 @@ export function deckRows(notes: readonly Note[], targets: readonly string[]): De
 	}
 	return rows;
 }
+
+/** Tag keys that have at least one nested tag row under them. */
+export function parentTags(rows: readonly DeckRow[]): string[] {
+	const tags = rows.map((r) => r.tag).filter((t): t is string => t !== null);
+	return tags.filter((t) => tags.some((other) => other.startsWith(`${t}/`)));
+}
+
+/**
+ * Rows shown given which parents are expanded. 全タグ and top-level tags are
+ * always shown. A nested tag is shown only when every ancestor that has a row
+ * is in `expanded`. Missing ancestors (e.g. a target filter starts mid-path)
+ * are skipped. Default `expanded` is empty: the tree starts collapsed.
+ */
+export function visibleDeckRows(rows: readonly DeckRow[], expanded: ReadonlySet<string>): DeckRow[] {
+	const present = new Set(rows.map((r) => r.tag).filter((t): t is string => t !== null));
+	return rows.filter((row) => {
+		if (row.tag === null) return true;
+		const parts = row.tag.split("/");
+		for (let i = 1; i < parts.length; i++) {
+			const ancestor = parts.slice(0, i).join("/");
+			if (!present.has(ancestor)) continue;
+			if (!expanded.has(ancestor)) return false;
+		}
+		return true;
+	});
+}

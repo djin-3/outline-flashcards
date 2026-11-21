@@ -173,6 +173,15 @@ describe("parseData", () => {
 		expect(s).toMatchObject({ due: 1795186800000, stability: 1, state: 2 });
 		expect(s.difficulty).toBeCloseTo(5.625);
 	});
+
+	it("reads expandedDecks as its own key, separate from settings and states", () => {
+		expect(parseData(undefined).expandedDecks).toEqual([]);
+		expect(parseData({ expandedDecks: ["資料", "#資料/語学", "資料", "  ", 3, ""] }).expandedDecks).toEqual(["資料", "資料/語学"]);
+		const d = parseData({ settings: { tags: ["x"] }, expandedDecks: ["A/B"] });
+		expect(d.expandedDecks).toEqual(["a/b"]);
+		expect(d.settings.tags).toEqual(["x"]);
+		expect(d.states).toEqual({});
+	});
 });
 
 describe("review log line", () => {

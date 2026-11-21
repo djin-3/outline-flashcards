@@ -1,36 +1,127 @@
 // 全ノートを復習 first step: choose 全タグ or one tag. Tapping a row starts it.
-import { App, Modal } from "obsidian";
-import type { DeckRow } from "./decks";
+// Nested tags start collapsed; the chevron opens them without starting a review.
+import { App, Modal, Platform, setIcon } from "obsidian";
+import { type DeckRow, parentTags, visibleDeckRows } from "./decks";
+
+export type DeckChoice = { row: DeckRow; due: number };
 
 export class DeckModal extends Modal {
+	private expanded: Set<string>;
+	private listEl: HTMLElement | null = null;
+
 	constructor(
 		app: App,
-		private readonly rows: readonly { row: DeckRow; due: number }[],
+		private readonly rows: readonly DeckChoice[],
+		expanded: readonly string[],
 		private readonly onPick: (row: DeckRow) => void,
+		private readonly onExpanded: (tags: string[]) => void,
 	) {
 		super(app);
+		this.expanded = new Set(expanded);
 	}
 
 	onOpen() {
 		this.modalEl.addClass("outline-flashcards-deck-modal");
+		if (Platform.isPhone) this.containerEl.addClass("outline-flashcards-phone");
 		this.titleEl.setText("復習するタグ");
-		const list = this.contentEl.createDiv({ cls: "outline-flashcards-deck-list" });
-		for (const { row, due } of this.rows) {
-			const item = list.createEl("button", { cls: "outline-flashcards-deck-row" });
-			if (due === 0) item.addClass("is-empty");
-			item.style.setProperty("--outline-flashcards-depth", String(row.depth));
-			const label = item.createSpan({ cls: "outline-flashcards-deck-label" });
-			if (row.parent) label.createSpan({ cls: "outline-flashcards-deck-parent", text: row.parent });
-			label.createSpan({ cls: "outline-flashcards-deck-name", text: row.name });
-			item.createSpan({ cls: "outline-flashcards-deck-count", text: `${due} / ${row.cards.length}` });
-			item.addEventListener("click", () => {
-				this.close();
-				this.onPick(row);
-			});
-		}
+		this.render();
 	}
 
 	onClose() {
+		this.listEl = null;
 		this.contentEl.empty();
+	}
+
+	private persist() {
+		this.onExpanded([...this.expanded]);
+	}
+
+	private render() {
+		const scroll = this.listEl?.scrollTop ?? 0;
+		this.contentEl.empty();
+		const all = this.rows.map((r) => r.row);
+		const parents = parentTags(all);
+
+		if (parents.length > 0) {
+			const bar = this.contentEl.createDiv({ cls: "outline-flashcards-deck-toolbar" });
+			const openAll = bar.createEl("button", { text: "すべて開く", cls: "outline-flashcards-deck-tool" });
+			const closeAll = bar.createEl("button", { text: "すべて閉じる", cls: "outline-flashcards-deck-tool" });
+			openAll.addEventListener("click", () => {
+				this.expanded = new Set(parents);
+				this.persist();
+				this.render();
+			});
+			closeAll.addEventListener("click", () => {
+				this.expanded.clear();
+				this.persist();
+				this.render();
+			});
+		}
+
+		const allChoice = this.rows.find((r) => r.row.tag === null);
+		if (allChoice) this.renderAll(allChoice);
+
+		const list = this.contentEl.createDiv({ cls: "outline-flashcards-deck-list" });
+		this.listEl = list;
+		const parentSet = new Set(parents);
+		for (const row of visibleDeckRows(all, this.expanded)) {
+			if (row.tag === null) continue;
+			const choice = this.rows.find((r) => r.row.tag === row.tag);
+			if (choice) this.renderTag(list, choice, parentSet.has(row.tag));
+		}
+		list.scrollTop = scroll;
+	}
+
+	private renderAll(choice: DeckChoice) {
+		const card = this.contentEl.createDiv({ cls: "outline-flashcards-deck-all" });
+		if (choice.due === 0) card.addClass("is-empty");
+		const text = card.createDiv({ cls: "outline-flashcards-deck-all-text" });
+		text.createDiv({ cls: "outline-flashcards-deck-all-name", text: "全タグ" });
+		text.createDiv({ cls: "outline-flashcards-deck-all-hint", text: "今日復習するカードすべて" });
+		this.addCount(card, choice.due, choice.row.cards.length);
+		const start = card.createEl("button", { text: "開始", cls: "mod-cta outline-flashcards-deck-start" });
+		start.addEventListener("click", () => this.pick(choice.row));
+	}
+
+	private renderTag(list: HTMLElement, choice: DeckChoice, branch: boolean) {
+		const row = choice.row;
+		const item = list.createDiv({ cls: "outline-flashcards-deck-row" });
+		if (choice.due === 0) item.addClass("is-empty");
+		item.style.setProperty("--outline-flashcards-depth", String(row.depth));
+
+		if (branch) {
+			const open = this.expanded.has(row.tag!);
+			const toggle = item.createEl("button", {
+				cls: "clickable-icon outline-flashcards-deck-toggle",
+				attr: { "aria-label": open ? "閉じる" : "開く", "aria-expanded": open ? "true" : "false" },
+			});
+			setIcon(toggle, open ? "chevron-down" : "chevron-right");
+			toggle.addEventListener("click", (event) => {
+				event.preventDefault();
+				event.stopPropagation();
+				if (open) this.expanded.delete(row.tag!);
+				else this.expanded.add(row.tag!);
+				this.persist();
+				this.render();
+			});
+		} else {
+			item.createDiv({ cls: "outline-flashcards-deck-spacer" });
+		}
+
+		const pick = item.createEl("button", { cls: "outline-flashcards-deck-pick" });
+		pick.createSpan({ cls: "outline-flashcards-deck-name", text: row.name });
+		this.addCount(pick, choice.due, row.cards.length);
+		pick.addEventListener("click", () => this.pick(row));
+	}
+
+	private addCount(el: HTMLElement, due: number, total: number) {
+		const count = el.createSpan({ cls: "outline-flashcards-deck-count", attr: { "aria-label": `復習待ち ${due} / 全体 ${total}` } });
+		count.createSpan({ cls: "outline-flashcards-deck-due", text: String(due) });
+		count.createSpan({ text: ` / ${total}` });
+	}
+
+	private pick(row: DeckRow) {
+		this.close();
+		this.onPick(row);
 	}
 }

@@ -27,6 +27,8 @@ export type PluginData = {
 	states: States;
 	/** New cards introduced on `day` (local YYYY-MM-DD). */
 	newToday: { day: string; count: number };
+	/** Deck picker: lowercase tag paths that are expanded. Closed when absent. */
+	expandedDecks: string[];
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -67,6 +69,11 @@ function num(value: unknown): number | null {
 
 function strings(value: unknown): string[] {
 	return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+}
+
+/** Lowercase tag paths without #, for the deck picker's expanded set. */
+function parseExpandedDecks(value: unknown): string[] {
+	return [...new Set(strings(value).map((t) => t.replace(/^#+/, "").trim().toLowerCase()).filter((t) => t !== ""))];
 }
 
 /** A v3 FSRS state, or an SM-2 state (v1/v2) converted to FSRS. */
@@ -117,5 +124,6 @@ export function parseData(raw: unknown): PluginData {
 			day: typeof newToday.day === "string" ? newToday.day : "",
 			count: num(newToday.count) ?? 0,
 		},
+		expandedDecks: parseExpandedDecks(data.expandedDecks),
 	};
 }

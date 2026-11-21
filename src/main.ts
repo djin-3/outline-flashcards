@@ -176,7 +176,16 @@ export default class OutlineFlashcards extends Plugin {
 			const q = buildQueue(row.cards, this.data.states, now, limit);
 			return { row, due: q.due.length + q.fresh.length };
 		});
-		new DeckModal(this.app, rows, (row) => this.startDeck(row)).open();
+		new DeckModal(
+			this.app,
+			rows,
+			this.data.expandedDecks,
+			(row) => this.startDeck(row),
+			(tags) => {
+				this.data.expandedDecks = tags;
+				void this.save();
+			},
+		).open();
 	}
 
 	private startDeck(row: DeckRow) {
