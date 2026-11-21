@@ -3,7 +3,7 @@
 import { type Card, type RecordKey, normalizeQuestion } from "./parser";
 import { type States, stateOf } from "./records";
 import { tagMatches } from "./filter";
-import { GRADES, type Grade } from "./schedule";
+import { GRADES, type Grade, isShortTerm } from "./schedule";
 
 /**
  * Finds `card` among a note's freshly parsed cards: by block id when it has
@@ -67,14 +67,18 @@ export function refreshQueue(args: {
 }
 
 export type Phase = "question" | "answer" | "gone" | "done";
-export type KeyAction = { kind: "reveal" } | { kind: "next" } | { kind: "grade"; grade: Grade };
+export type KeyAction = { kind: "reveal" } | { kind: "next" } | { kind: "grade"; grade: Grade } | { kind: "undo" };
 
 /**
- * What a key press in the review modal does. Only plain keys count, and never
- * while typing in an editable element, so typing in the editor never grades a card.
+ * What a key press in the review modal does. Never while typing in an editable
+ * element, so typing in the editor never grades a card. Undo is Backspace, z,
+ * or modifier+z (Ctrl/Cmd+Z), in any phase. Other shortcuts stay plain keys.
  */
 export function keyAction(key: { key: string; modified: boolean; inEditable: boolean }, phase: Phase): KeyAction | null {
-	if (key.modified || key.inEditable) return null;
+	if (key.inEditable) return null;
+	if (key.key === "Backspace" && !key.modified) return { kind: "undo" };
+	if (key.key === "z" || key.key === "Z") return { kind: "undo" };
+	if (key.modified) return null;
 	switch (phase) {
 		case "question":
 			return key.key === " " || key.key === "Enter" ? { kind: "reveal" } : null;
@@ -123,7 +127,72 @@ export type ReviewSession = {
 	/** Ratings saved in this session. */
 	reviewed: number;
 	readonly scope: ReviewScope;
+	/** Successful ratings, oldest first. Pop to undo the last one. */
+	undo: ReviewCheckpoint[];
 };
+
+/** Snapshot taken just before a rating is saved, enough to restore session and records. */
+export type ReviewCheckpoint = {
+	queue: Card[];
+	reviewed: number;
+	seen: RecordKey[];
+	states: States;
+	newToday: { day: string; count: number };
+	/** The review-log.jsonl line written for this rating, including its trailing newline. */
+	logLine: string;
+};
+
+export type ReviewData = {
+	states: States;
+	newToday: { day: string; count: number };
+};
+
+/** Copies the session and saved records as they are now (queue[0] should already be the rated card). */
+export function captureCheckpoint(session: ReviewSession, data: ReviewData, logLine: string): ReviewCheckpoint {
+	return {
+		queue: session.queue.slice(),
+		reviewed: session.reviewed,
+		seen: [...session.seen],
+		states: { ...data.states },
+		newToday: { ...data.newToday },
+		logLine,
+	};
+}
+
+/**
+ * Records a successful rating in the session: the card leaves the front, and
+ * if it is still in a (re)learning step it is appended for later in this session.
+ */
+function applyGrade(session: ReviewSession, saved: Card, states: Readonly<States>): void {
+	session.queue.shift();
+	session.reviewed++;
+	keysOf(saved).forEach((k) => session.seen.add(k));
+	const next = stateOf(saved, states);
+	if (next && isShortTerm(next)) session.queue.push(saved);
+}
+
+/** Pushes `before`, then applies the grade. `before` must have been captured before records changed, with queue[0] already `saved`. */
+export function commitGrade(session: ReviewSession, before: ReviewCheckpoint, saved: Card, states: Readonly<States>): void {
+	session.undo.push(before);
+	applyGrade(session, saved, states);
+}
+
+/**
+ * Restores the last checkpoint: session queue, progress, seen keys, and the
+ * saved FSRS records / daily new-card count. Returns the checkpoint so the
+ * caller can drop its log line. Null when there is nothing to undo.
+ */
+export function revertGrade(session: ReviewSession, data: ReviewData): ReviewCheckpoint | null {
+	const cp = session.undo.pop();
+	if (!cp) return null;
+	session.queue = cp.queue.slice();
+	session.reviewed = cp.reviewed;
+	session.seen.clear();
+	for (const k of cp.seen) session.seen.add(k);
+	data.states = { ...cp.states };
+	data.newToday = { ...cp.newToday };
+	return cp;
+}
 
 /**
  * Header label for the card on screen: the note's tags, each cut to its last

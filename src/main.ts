@@ -21,8 +21,8 @@ import { DeckModal } from "./deck-modal";
 import { type DeckRow, deckRows } from "./decks";
 import { flash, flashField } from "./flash";
 import { ReviewModal } from "./review-modal";
-import { type ReviewScope, type ReviewSession, keysOf, refreshQueue } from "./session";
-import { REVIEW_LOG_FILE, logEntry, logLine } from "./review-log";
+import { type ReviewCheckpoint, type ReviewScope, type ReviewSession, keysOf, refreshQueue } from "./session";
+import { REVIEW_LOG_FILE, logEntry, logLine, withoutLastLine } from "./review-log";
 import { type Grade, buildQueue, dayKey, review } from "./schedule";
 
 /** Thrown inside vault.process to leave the note untouched. */
@@ -199,7 +199,7 @@ export default class OutlineFlashcards extends Plugin {
 		this.stopPaused();
 		this.activeReview?.close();
 		const cards = [...queue.due, ...queue.fresh];
-		this.openReview({ queue: cards, seen: new Set(cards.flatMap(keysOf)), reviewed: 0, scope });
+		this.openReview({ queue: cards, seen: new Set(cards.flatMap(keysOf)), reviewed: 0, scope, undo: [] });
 	}
 
 	private openReview(session: ReviewSession) {
@@ -313,7 +313,7 @@ export default class OutlineFlashcards extends Plugin {
 	 * note; if that fails the rating is not saved. Returns the card as it is
 	 * now known (with its block id), or null when nothing was saved.
 	 */
-	async recordReview(card: Card, grade: Grade): Promise<Card | null> {
+	async recordReview(card: Card, grade: Grade): Promise<{ card: Card; logLine: string } | null> {
 		let rated = card;
 		if (card.blockId === null) {
 			const r = await this.assignBlockId(card);
@@ -332,8 +332,17 @@ export default class OutlineFlashcards extends Plugin {
 		}
 		this.data.states = withReview(this.data.states, rated, rated.blockId, review(prev, grade, now));
 		await this.save();
-		await this.appendLog(logLine(logEntry({ key: rated.key, at: now, grade, before: prev?.state ?? 0 })));
-		return rated;
+		const line = logLine(logEntry({ key: rated.key, at: now, grade, before: prev?.state ?? 0 }));
+		await this.appendLog(line);
+		return { card: rated, logLine: line };
+	}
+
+	/** Restores data.json to a checkpoint and drops that rating's log line if it is still last. */
+	async revertReview(cp: ReviewCheckpoint) {
+		this.data.states = { ...cp.states };
+		this.data.newToday = { ...cp.newToday };
+		await this.save();
+		await this.removeLogLine(cp.logLine);
 	}
 
 	/** Appends to review-log.jsonl. A failure only warns: the rating is already in data.json. */
@@ -346,6 +355,23 @@ export default class OutlineFlashcards extends Plugin {
 		} catch (error) {
 			console.error(`Outline Flashcards: failed to append to ${path}`, error);
 			new Notice("Outline Flashcards: 復習ログを書けませんでした（評価は保存済み）");
+		}
+	}
+
+	/** Removes `line` only when it is still the last line, so an older entry is never dropped. */
+	private async removeLogLine(line: string) {
+		if (line === "") return;
+		const path = normalizePath(`${this.pluginDir()}/${REVIEW_LOG_FILE}`);
+		const { adapter } = this.app.vault;
+		try {
+			if (!(await adapter.exists(path))) return;
+			const text = await adapter.read(path);
+			const next = withoutLastLine(text, line);
+			if (next === null) return;
+			await adapter.write(path, next);
+		} catch (error) {
+			console.error(`Outline Flashcards: failed to trim ${path}`, error);
+			new Notice("Outline Flashcards: 復習ログの取り消しに失敗しました（記録は戻しています）");
 		}
 	}
 

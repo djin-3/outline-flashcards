@@ -17,3 +17,12 @@ export function logEntry(args: { key: RecordKey; at: number; grade: Grade; befor
 export function logLine(entry: LogEntry): string {
 	return `${JSON.stringify(entry)}\n`;
 }
+
+/** If `text` ends with `line`, returns the prefix; otherwise null. Accepts a missing final newline on either side. */
+export function withoutLastLine(text: string, line: string): string | null {
+	const suffix = line.endsWith("\n") ? line : `${line}\n`;
+	if (text.endsWith(suffix)) return text.slice(0, -suffix.length);
+	const trimmed = suffix.replace(/\n$/, "");
+	if (trimmed !== "" && text.endsWith(trimmed)) return text.slice(0, -trimmed.length);
+	return null;
+}

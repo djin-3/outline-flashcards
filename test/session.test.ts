@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { type Card, parseCards } from "../src/parser";
-import { deckLabel, deckTitle, keyAction, keysOf, noteCaption, refreshQueue, relocate, sessionProgress } from "../src/session";
-import type { States } from "../src/records";
-import { fromSm2 } from "../src/schedule";
+import { captureCheckpoint, commitGrade, deckLabel, deckTitle, keyAction, keysOf, noteCaption, refreshQueue, relocate, revertGrade, sessionProgress, type ReviewSession } from "../src/session";
+import { stateOf, type States, withReview } from "../src/records";
+import { fromSm2, review } from "../src/schedule";
+import { logEntry, logLine, withoutLastLine } from "../src/review-log";
 
 const NOTE = "n.md";
 const S = fromSm2({ due: 0, interval: 1, ease: 2.5, reps: 1, lapses: 0 });
@@ -112,6 +113,18 @@ describe("keyAction", () => {
 		expect(keyAction({ key: "2", modified: true, inEditable: false }, "answer")).toBeNull();
 		expect(keyAction({ key: " ", modified: false, inEditable: true }, "question")).toBeNull();
 	});
+
+	it("undoes with Backspace or z in any phase, including Ctrl/Cmd+Z", () => {
+		expect(keyAction(plain("Backspace"), "question")).toEqual({ kind: "undo" });
+		expect(keyAction(plain("Backspace"), "answer")).toEqual({ kind: "undo" });
+		expect(keyAction(plain("Backspace"), "gone")).toEqual({ kind: "undo" });
+		expect(keyAction(plain("Backspace"), "done")).toEqual({ kind: "undo" });
+		expect(keyAction(plain("z"), "question")).toEqual({ kind: "undo" });
+		expect(keyAction(plain("Z"), "answer")).toEqual({ kind: "undo" });
+		expect(keyAction({ key: "z", modified: true, inEditable: false }, "done")).toEqual({ kind: "undo" });
+		expect(keyAction({ key: "Backspace", modified: true, inEditable: false }, "answer")).toBeNull();
+		expect(keyAction({ key: "z", modified: false, inEditable: true }, "answer")).toBeNull();
+	});
 });
 
 describe("deckTitle", () => {
@@ -172,5 +185,104 @@ describe("deckLabel", () => {
 	it("falls back to the note name when no tag is left", () => {
 		expect(deckLabel({ noteTags: [], scope: note, basename: "Sample note A" })).toBe("Sample note A");
 		expect(deckLabel({ noteTags: ["#todo"], scope: all(["資料"]), basename: "メモ" })).toBe("メモ");
+	});
+});
+
+const NOW = new Date("2026-11-21T12:00:00+09:00").getTime();
+
+function sessionOf(cards: Card[]): ReviewSession {
+	return {
+		queue: [...cards],
+		seen: new Set(cards.flatMap(keysOf)),
+		reviewed: 0,
+		scope: { kind: "all", tags: [] },
+		undo: [],
+	};
+}
+
+function dataOf(states: States = {}, count = 0) {
+	return { states: { ...states }, newToday: { day: "2026-11-21", count } };
+}
+
+/** Same path as a successful rating in the modal: snapshot, write records, commit the session. */
+function gradeNow(session: ReviewSession, data: ReturnType<typeof dataOf>, grade: "again" | "hard" | "good" | "easy") {
+	const card = session.queue[0];
+	if (!card) throw new Error("empty queue");
+	const before = captureCheckpoint(session, data, "");
+	const prev = stateOf(card, data.states);
+	if (prev === undefined) data.newToday = { day: data.newToday.day, count: data.newToday.count + 1 };
+	data.states = withReview(data.states, card, card.blockId, review(prev, grade, NOW));
+	const line = logLine(logEntry({ key: card.key, at: NOW, grade, before: prev?.state ?? 0 }));
+	commitGrade(session, { ...before, logLine: line }, card, data.states);
+	return line;
+}
+
+describe("revertGrade", () => {
+	it("restores FSRS records, newToday, progress, and the log line after a rating", () => {
+		const cards = parse("- 既出 ;; a ^aaa001\n- 新規 ;; b ^bbb001");
+		const prior = review(undefined, "good", NOW - 86_400_000);
+		const data = dataOf({ [cards[0]!.key]: prior }, 5);
+		const session = sessionOf(cards);
+		const statesBefore = structuredClone(data.states);
+		const newTodayBefore = { ...data.newToday };
+		const queueBefore = q(session.queue);
+		const log1 = gradeNow(session, data, "easy");
+		expect(data.states[cards[0]!.key]).not.toEqual(prior);
+		expect(session.reviewed).toBe(1);
+		expect(q(session.queue)).toEqual(["新規"]);
+		expect(sessionProgress({ reviewed: session.reviewed, remaining: session.queue.length })).toEqual({ current: 2, total: 2 });
+		const log2 = gradeNow(session, data, "good");
+		expect(data.newToday.count).toBe(6);
+		expect(session.reviewed).toBe(2);
+		expect(stateOf(cards[1]!, data.states)).toBeDefined();
+		expect(withoutLastLine(log1 + log2, log2)).toBe(log1);
+
+		const second = revertGrade(session, data);
+		expect(second?.logLine).toBe(log2);
+		expect(data.newToday).toEqual({ day: "2026-11-21", count: 5 });
+		expect(stateOf(cards[1]!, data.states)).toBeUndefined();
+		expect(q(session.queue)).toEqual(["新規"]);
+		expect(session.reviewed).toBe(1);
+		expect(sessionProgress({ reviewed: session.reviewed, remaining: session.queue.length })).toEqual({ current: 2, total: 2 });
+		expect(withoutLastLine(log1 + log2, second!.logLine)).toBe(log1);
+
+		const first = revertGrade(session, data);
+		expect(first?.logLine).toBe(log1);
+		expect(data.states).toEqual(statesBefore);
+		expect(data.newToday).toEqual(newTodayBefore);
+		expect(q(session.queue)).toEqual(queueBefore);
+		expect(session.reviewed).toBe(0);
+		expect(session.undo).toHaveLength(0);
+		expect(revertGrade(session, data)).toBeNull();
+		expect(data.states).toEqual(statesBefore);
+	});
+
+	it("removes a もう一回 card from the end of the queue and restores n/N", () => {
+		const cards = parse("- A ;; a ^aaa001\n- B ;; b ^bbb001\n- C ;; c ^ccc001");
+		const data = dataOf();
+		const session = sessionOf(cards);
+		gradeNow(session, data, "again");
+		expect(q(session.queue)).toEqual(["B", "C", "A"]);
+		expect(session.reviewed).toBe(1);
+		expect(sessionProgress({ reviewed: session.reviewed, remaining: session.queue.length })).toEqual({ current: 2, total: 4 });
+		expect(stateOf(cards[0]!, data.states)).toBeDefined();
+
+		revertGrade(session, data);
+		expect(q(session.queue)).toEqual(["A", "B", "C"]);
+		expect(session.reviewed).toBe(0);
+		expect(sessionProgress({ reviewed: session.reviewed, remaining: session.queue.length })).toEqual({ current: 1, total: 3 });
+		expect(data.states).toEqual({});
+		expect(data.newToday.count).toBe(0);
+	});
+});
+
+describe("withoutLastLine", () => {
+	it("drops the last line only when it matches, even without a trailing newline", () => {
+		const a = '{"k":"aaa001"}\n';
+		const b = '{"k":"bbb001"}\n';
+		expect(withoutLastLine(a + b, b)).toBe(a);
+		expect(withoutLastLine(a + b, a)).toBeNull();
+		expect(withoutLastLine((a + b).trimEnd(), b.trimEnd())).toBe(a);
+		expect(withoutLastLine("", b)).toBeNull();
 	});
 });

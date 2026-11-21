@@ -3,16 +3,19 @@
 import { App, Component, MarkdownRenderer, Modal, Notice, Platform, setIcon } from "obsidian";
 import type OutlineFlashcards from "./main";
 import { stateOf } from "./records";
-import { GRADES, type Grade, isShortTerm, previewLabel } from "./schedule";
+import { GRADES, type Grade, previewLabel } from "./schedule";
 import {
 	type Phase,
 	type ReviewSession,
+	captureCheckpoint,
+	commitGrade,
 	deckLabel,
 	deckTitle,
 	keyAction,
 	keysOf,
 	noteCaption,
 	refreshQueue,
+	revertGrade,
 	sessionProgress,
 } from "./session";
 
@@ -49,14 +52,17 @@ export class ReviewModal extends Modal {
 		if (Platform.isPhone) this.containerEl.addClass("outline-flashcards-phone");
 		this.titleEl.hide();
 		const onKey = (event: KeyboardEvent): boolean => {
-			const action = keyAction({ key: event.key, modified: false, inEditable: isEditable(event.target) }, this.phase);
+			const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+			const action = keyAction({ key: event.key, modified, inEditable: isEditable(event.target) }, this.phase);
 			if (!action) return true;
 			if (action.kind === "reveal") this.setPhase("answer");
 			else if (action.kind === "next") this.next();
+			else if (action.kind === "undo") void this.undo();
 			else void this.grade(action.grade);
 			return false;
 		};
-		for (const key of [" ", "Enter", "1", "2", "3", "4"]) this.scope.register([], key, onKey);
+		for (const key of [" ", "Enter", "1", "2", "3", "4", "Backspace", "z", "Z"]) this.scope.register([], key, onKey);
+		this.scope.register(["Mod"], "z", onKey);
 		this.render();
 	}
 
@@ -108,19 +114,31 @@ export class ReviewModal extends Modal {
 		if (this.busy || this.phase !== "answer" || !card) return;
 		this.busy = true;
 		try {
-			const saved = await this.plugin.recordReview(card, grade);
-			s.queue.shift();
-			if (saved) {
-				s.reviewed++;
-				keysOf(saved).forEach((k) => s.seen.add(k));
-				// Cards still in FSRS (re)learning steps (always after もう一回) come back this session.
-				const next = stateOf(saved, this.plugin.data.states);
-				if (next && isShortTerm(next)) s.queue.push(saved);
+			const before = captureCheckpoint(s, this.plugin.data, "");
+			const recorded = await this.plugin.recordReview(card, grade);
+			if (recorded) {
+				s.queue[0] = recorded.card;
+				commitGrade(s, { ...before, queue: s.queue.slice(), logLine: recorded.logLine }, recorded.card, this.plugin.data.states);
+			} else {
+				s.queue.shift();
 			}
 		} finally {
 			this.busy = false;
 		}
 		this.setPhase(s.queue.length > 0 ? "question" : "done");
+	}
+
+	/** Undoes the last saved rating and shows that card again, ready to re-grade. */
+	private async undo() {
+		if (this.busy || this.session.undo.length === 0) return;
+		this.busy = true;
+		try {
+			const cp = revertGrade(this.session, this.plugin.data);
+			if (cp) await this.plugin.revertReview(cp);
+		} finally {
+			this.busy = false;
+		}
+		this.setPhase(this.session.queue.length > 0 ? "answer" : "done");
 	}
 
 	/** Pauses the session and opens the card's line in the note. */
@@ -195,7 +213,15 @@ export class ReviewModal extends Modal {
 	private renderHeader(el: HTMLElement) {
 		const s = this.session;
 		const header = el.createDiv({ cls: "outline-flashcards-header" });
-		const edit = header.createDiv({ cls: "clickable-icon outline-flashcards-edit", attr: { "aria-label": "ノートで編集" } });
+		const actions = header.createDiv({ cls: "outline-flashcards-header-actions" });
+		const undo = actions.createDiv({
+			cls: "clickable-icon outline-flashcards-undo",
+			attr: { "aria-label": "一つ前の問題に戻る" },
+		});
+		setIcon(undo, "undo-2");
+		if (!this.busy && s.undo.length > 0) undo.addEventListener("click", () => void this.undo());
+		else undo.addClass("is-disabled");
+		const edit = actions.createDiv({ cls: "clickable-icon outline-flashcards-edit", attr: { "aria-label": "ノートで編集" } });
 		setIcon(edit, "pencil");
 		if (this.canEdit()) edit.addEventListener("click", () => void this.startEdit());
 		else edit.addClass("is-disabled");

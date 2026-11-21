@@ -81,14 +81,21 @@
 .outline-flashcards-header {
 	display: grid;
 	/* Equal side cells keep the label centered; the right one is room for the
-	   native X (about 28px on desktop, a larger circle on phone). */
+	   native X. The left holds undo + pencil, so both sides are wider than one icon. */
 	grid-template-columns: var(--outline-flashcards-side) 1fr var(--outline-flashcards-side);
-	--outline-flashcards-side: 3em;
+	--outline-flashcards-side: 4.75em;
 	align-items: center;
 	flex-shrink: 0;
 	gap: 0.25em;
 	padding: 0.6em 0.75em;
 	border-bottom: 1px solid var(--background-modifier-border);
+}
+.outline-flashcards-header-actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 0.1em;
+	min-width: 0;
 }
 .outline-flashcards-status {
 	display: flex;
@@ -109,7 +116,15 @@
 	color: var(--text-muted);
 	font-variant-numeric: tabular-nums;
 }
-.is-phone .outline-flashcards-header { --outline-flashcards-side: 3.75em; }
+.is-phone .outline-flashcards-header,
+.outline-flashcards-phone .outline-flashcards-header { --outline-flashcards-side: 6em; }
+.is-phone .outline-flashcards-header .clickable-icon,
+.outline-flashcards-phone .outline-flashcards-header .clickable-icon {
+	width: 40px;
+	height: 40px;
+	min-width: 40px;
+	min-height: 40px;
+}
 .outline-flashcards-header .clickable-icon.is-disabled {
 	opacity: 0.35;
 	pointer-events: none;
@@ -126,8 +141,9 @@
 }
 .is-phone .outline-flashcards-body { padding: 1em 1.1em 1.25em; }
 .outline-flashcards-note {
-	font-size: var(--font-ui-smaller);
-	color: var(--text-faint, var(--text-muted));
+	font-size: 0.95em;
+	color: var(--text-normal);
+	text-align: center;
 	margin-bottom: 0.9em;
 	word-break: break-all;
 }
