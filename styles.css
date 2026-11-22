@@ -220,14 +220,90 @@
 	font-size: var(--font-ui-small, 13px);
 }
 
-/* Deck picker (全ノートを復習). Theme tokens only, so light and dark both work. */
-.modal.outline-flashcards-deck-modal { width: min(92vw, 440px); }
-.outline-flashcards-deck-modal .modal-content { padding-top: 0.25em; }
+/* Deck picker (全ノートを復習). Size rules use .modal-container + overlay class
+   + .modal + our class (specificity 0,4,0) so app, mobile (.is-mobile .modal)
+   and theme rules cannot shrink the dialog to its content, the same way the
+   review modal does. Height is fixed; only the tag list scrolls. */
+.modal-container.outline-flashcards-deck-overlay .modal.outline-flashcards-deck-modal {
+	width: min(90vw, 560px);
+	height: min(80vh, 640px);
+	height: min(80dvh, 640px);
+	min-width: min(90vw, 560px);
+	min-height: min(80vh, 640px);
+	min-height: min(80dvh, 640px);
+	max-width: none;
+	max-height: none;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+	padding: 0;
+	box-sizing: border-box;
+}
+.modal-container.outline-flashcards-deck-overlay .modal.outline-flashcards-deck-modal > .modal-title,
+.modal-container.outline-flashcards-deck-overlay .modal.outline-flashcards-deck-modal > .modal-header {
+	flex-shrink: 0;
+	padding: 16px 48px 8px 16px;
+}
+.modal-container.outline-flashcards-deck-overlay .modal.outline-flashcards-deck-modal > .modal-content {
+	flex: 1 1 auto;
+	min-height: 0;
+	height: auto;
+	max-height: none;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+	padding: 0 16px 16px;
+	margin: 0;
+}
+
+/* Phone and narrow windows: almost full, with a small margin (plus safe area). */
+.modal-container.outline-flashcards-deck-overlay.outline-flashcards-phone,
+.is-phone .modal-container.outline-flashcards-deck-overlay,
+.is-mobile .modal-container.outline-flashcards-deck-overlay.outline-flashcards-phone {
+	padding:
+		max(24px, calc(env(safe-area-inset-top, 0px) + 8px), calc(var(--safe-area-inset-top, 0px) + 8px))
+		max(8px, env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px))
+		max(48px, calc(env(safe-area-inset-bottom, 0px) + 12px), calc(var(--safe-area-inset-bottom, 0px) + 12px))
+		max(8px, env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
+	box-sizing: border-box;
+	align-items: stretch;
+	justify-content: stretch;
+}
+.modal-container.outline-flashcards-deck-overlay.outline-flashcards-phone .modal.outline-flashcards-deck-modal,
+.is-phone .modal-container.outline-flashcards-deck-overlay .modal.outline-flashcards-deck-modal,
+.is-mobile .modal-container.outline-flashcards-deck-overlay.outline-flashcards-phone .modal.outline-flashcards-deck-modal {
+	width: 100%;
+	height: 100%;
+	min-width: 0;
+	min-height: 0;
+	max-width: none;
+	max-height: none;
+	margin: 0;
+	border-radius: var(--radius-l);
+}
+@media (max-width: 600px) {
+	.modal-container.outline-flashcards-deck-overlay:not(.outline-flashcards-phone) {
+		padding: 8px;
+		box-sizing: border-box;
+		align-items: stretch;
+		justify-content: stretch;
+	}
+	.modal-container.outline-flashcards-deck-overlay:not(.outline-flashcards-phone) .modal.outline-flashcards-deck-modal {
+		width: 100%;
+		height: 100%;
+		min-width: 0;
+		min-height: 0;
+		max-width: none;
+		max-height: none;
+	}
+}
+
 .outline-flashcards-deck-toolbar {
 	display: flex;
 	justify-content: flex-end;
 	gap: 0.25em;
 	margin: 0 0 0.7em;
+	flex-shrink: 0;
 }
 button.outline-flashcards-deck-tool {
 	background: transparent;
@@ -253,6 +329,7 @@ button.outline-flashcards-deck-tool:hover { background: var(--background-modifie
 	border-radius: var(--radius-m, 8px);
 	background: var(--background-secondary);
 	border: 1px solid var(--background-modifier-border);
+	flex-shrink: 0;
 }
 .outline-flashcards-deck-all.is-empty { opacity: 0.75; }
 .outline-flashcards-deck-all-text { flex: 1; min-width: 0; }
@@ -272,7 +349,9 @@ button.outline-flashcards-deck-start {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	max-height: 60vh;
+	flex: 1 1 auto;
+	min-height: 0;
+	max-height: none;
 	overflow: auto;
 	margin: 0 -0.25em;
 	padding: 0.15em 0.25em;

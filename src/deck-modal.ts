@@ -22,6 +22,7 @@ export class DeckModal extends Modal {
 
 	onOpen() {
 		this.modalEl.addClass("outline-flashcards-deck-modal");
+		this.containerEl.addClass("outline-flashcards-deck-overlay");
 		if (Platform.isPhone) this.containerEl.addClass("outline-flashcards-phone");
 		this.titleEl.setText("復習するタグ");
 		this.render();
