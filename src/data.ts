@@ -1,6 +1,6 @@
 // Plugin data shape and its parse from data.json (the only boundary for saved state).
 import { parseFolderList, parseTagList, type NoteFilter } from "./filter";
-import { DEFAULT_MARKER, DEFAULT_SEPARATOR, DEFAULT_STOP, type Syntax } from "./parser";
+import { DEFAULT_EXCLUDE, DEFAULT_MARKER, DEFAULT_SEPARATOR, DEFAULT_STOP, type Syntax } from "./parser";
 import { type States, isRecordKey } from "./records";
 import { type ReviewState, fromSm2, parseFsrsState } from "./schedule";
 
@@ -12,6 +12,8 @@ export type Settings = NoteFilter & {
 	stop: string;
 	separatorAliases: string[];
 	stopAliases: string[];
+	/** Prefix that hides a child item (and its descendants) from a parent's answer. Empty disables. */
+	exclude: string;
 };
 
 /**
@@ -38,6 +40,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	stop: DEFAULT_STOP,
 	separatorAliases: [],
 	stopAliases: [],
+	exclude: DEFAULT_EXCLUDE,
 	tags: [],
 	excludedFolders: [],
 };
@@ -51,7 +54,7 @@ export function parseLineList(text: string): string[] {
 export function syntaxOf(settings: Settings): Syntax {
 	const separators = [...new Set([settings.separator, ...settings.separatorAliases])];
 	const stops = [...new Set([settings.stop, ...settings.stopAliases])].filter((s) => !separators.includes(s));
-	return { marker: settings.marker, separators, stops };
+	return { marker: settings.marker, separators, stops, exclude: settings.exclude };
 }
 
 /** A marker is any non-empty text without whitespace. */
@@ -116,6 +119,7 @@ export function parseData(raw: unknown): PluginData {
 			stop: lineSetting(settings.stop, DEFAULT_STOP),
 			separatorAliases: parseLineList(strings(settings.separatorAliases).join("\n")),
 			stopAliases: parseLineList(strings(settings.stopAliases).join("\n")),
+			exclude: typeof settings.exclude === "string" ? settings.exclude.trim() : DEFAULT_EXCLUDE,
 			tags: parseTagList(strings(settings.tags).join(",")),
 			excludedFolders: parseFolderList(strings(settings.excludedFolders).join("\n")),
 		},

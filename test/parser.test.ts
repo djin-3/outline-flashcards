@@ -152,4 +152,61 @@ describe("parseCards", () => {
 		const after = parseCards("n.md", "- 問題 ;; 答え\n- 親 ;;\n  - 子", DEFAULT_SYNTAX).map((c) => c.key);
 		expect(after).toEqual(before);
 	});
+
+	it("drops child items that start with the exclusion marker, and their descendants, from the parent answer", () => {
+		const src = ["- 問題 ;;", "  - : 予想", "  - : 外れた原因", "    - 原因1", "  - 答え1", "  - 答え2"].join("\n");
+		expect(qa(src)).toEqual([["問題", "- 答え1\n- 答え2"]]);
+	});
+
+	it("treats the space after the exclusion marker as optional", () => {
+		const src = ["- 問題 ;;", "  - :予想", "  - 答え"].join("\n");
+		expect(qa(src)).toEqual([["問題", "- 答え"]]);
+	});
+
+	it("still makes a card from an excluded item that has the marker, without the prefix in the question", () => {
+		const src = ["- 問題 ;;", "  - : 外れた原因 ;;", "    - 原因1", "  - 答え1"].join("\n");
+		expect(qa(src)).toEqual([
+			["問題", "- 答え1"],
+			["外れた原因", "- 原因1"],
+		]);
+	});
+
+	it("keeps the same record key when the exclusion prefix is added or removed", () => {
+		const before = parseCards("n.md", "- 親 ;;\n  - 外れた原因 ;;\n    - 原因1\n  - 答え").map((c) => [c.question, c.key]);
+		const after = parseCards("n.md", "- 親 ;;\n  - : 外れた原因 ;;\n    - 原因1\n  - 答え").map((c) => [c.question, c.key]);
+		expect(after).toEqual(before);
+		expect(after.map((c) => c[0])).toEqual(["親", "外れた原因"]);
+	});
+
+	it("skips a card whose remaining children are all excluded, same as no answer", () => {
+		expect(qa("- 孤立 ;;\n  - : メモ\n    - 下")).toEqual([]);
+	});
+
+	it("leaves children starting with the marker in the answer when exclusion is disabled", () => {
+		const src = ["- 問題 ;;", "  - : 予想", "  - 答え"].join("\n");
+		expect(parseCards("n.md", src, { ...DEFAULT_SYNTAX, exclude: "" }).map((c) => [c.question, c.answer])).toEqual([
+			["問題", "- : 予想\n- 答え"],
+		]);
+	});
+
+	it("follows a configured exclusion marker and does not treat inline answers as excluded", () => {
+		const src = ["- 親 ;;", "  - # メモ", "    - 下", "  - 答え", "- インライン ;; : 残る"].join("\n");
+		expect(parseCards("n.md", src, { ...DEFAULT_SYNTAX, exclude: "#" }).map((c) => [c.question, c.answer])).toEqual([
+			["親", "- 答え"],
+			["インライン", ": 残る"],
+		]);
+	});
+
+	it("drops text that belongs to an excluded child", () => {
+		const src = ["- 問題 ;;", "  - : メモ", "    続きの行", "  - 答え"].join("\n");
+		expect(qa(src)).toEqual([["問題", "- 答え"]]);
+	});
+
+	it("excludes children of a nested card without changing the parent answer beyond that card's heading", () => {
+		const src = ["- 親 ;;", "  - 子 ;;", "    - : メモ", "    - 本当の答え"].join("\n");
+		expect(qa(src)).toEqual([
+			["親", "- 子"],
+			["子", "- 本当の答え"],
+		]);
+	});
 });

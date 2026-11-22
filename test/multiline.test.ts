@@ -59,7 +59,7 @@ describe("multi-line cards", () => {
 	});
 
 	it("accepts configured aliases, including comments, matched as whole lines", () => {
-		const syntax: Syntax = { marker: ";;", separators: [";;;", "%% flash card %%", "<!-- card -->"], stops: ["__", "%% end %%"] };
+		const syntax: Syntax = { ...DEFAULT_SYNTAX, separators: [";;;", "%% flash card %%", "<!-- card -->"], stops: ["__", "%% end %%"] };
 		const src = lines("Q1", "%% flash card %% ^ali001", "A1", "%% end %%", "Q2", "<!-- card -->", "A2", "%% end %%", "Q3", "%% flash card please %%", "x");
 		const cards = parseCards("n.md", src, syntax).filter((c) => c.kind === "multi");
 		expect(cards.map((c) => [c.question, c.answer, c.blockId])).toEqual([
@@ -69,7 +69,7 @@ describe("multi-line cards", () => {
 	});
 
 	it("a custom separator and stop replace the defaults", () => {
-		const syntax: Syntax = { marker: ";;", separators: ["???"], stops: ["=="] };
+		const syntax: Syntax = { ...DEFAULT_SYNTAX, separators: ["???"], stops: ["=="] };
 		expect(multi(lines("Q", ";;;", "???", "A", "==", "B"), syntax)).toEqual([["Q\n;;;", "A"]]);
 	});
 
@@ -94,7 +94,7 @@ describe("multi-line block ids", () => {
 	});
 
 	it("works with a comment alias and CRLF", () => {
-		const syntax: Syntax = { marker: ";;", separators: [";;;", "%% flash card %%"], stops: ["__"] };
+		const syntax: Syntax = { ...DEFAULT_SYNTAX, separators: [";;;", "%% flash card %%"], stops: ["__"] };
 		const r = appendBlockId({ content: "Q\r\n%% flash card %%\r\nA", card: card("Q"), syntax, newId: id("new002") });
 		expect(r).toMatchObject({ kind: "added", content: "Q\r\n%% flash card %% ^new002\r\nA" });
 	});

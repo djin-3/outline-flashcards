@@ -142,6 +142,7 @@ describe("parseData", () => {
 			stop: "__",
 			separatorAliases: [],
 			stopAliases: [],
+			exclude: ":",
 			tags: [],
 			excludedFolders: [],
 		});
@@ -150,6 +151,9 @@ describe("parseData", () => {
 		const d = parseData({ settings: { marker: "::", tags: ["#Cards"], excludedFolders: ["/Archive/"] } });
 		expect(d.settings).toMatchObject({ marker: "::", tags: ["cards"], excludedFolders: ["Archive"] });
 		expect(parseData({ settings: { marker: "a b" } }).settings.marker).toBe(";;");
+		expect(parseData({}).settings.exclude).toBe(":");
+		expect(parseData({ settings: { exclude: "" } }).settings.exclude).toBe("");
+		expect(parseData({ settings: { exclude: " # " } }).settings.exclude).toBe("#");
 	});
 
 	it("migrates v1 (legacy keys) and v2 (block ids) SM-2 states to FSRS", () => {

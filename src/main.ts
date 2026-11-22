@@ -601,6 +601,17 @@ class SettingsTab extends PluginSettingTab {
 					}
 				}),
 			);
+		new Setting(containerEl)
+			.setName("除外記号")
+			.setDesc(`答えの子項目の先頭につけると、その行とその下は答えに入らない。その行自体がカードなら、親の答えから外れるだけでカードとしては残る。空にすると無効。既定 ${DEFAULT_SETTINGS.exclude}。`)
+			.addText((text) =>
+				text.setValue(settings.exclude).onChange((value) => {
+					const v = value.trim();
+					if (v === settings.exclude) return;
+					void update(() => (settings.exclude = v));
+					reloadMarker();
+				}),
+			);
 		const lineSetting = (name: string, desc: string, get: () => string, set: (v: string) => void) =>
 			new Setting(containerEl)
 				.setName(name)

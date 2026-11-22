@@ -35,12 +35,13 @@ export type Card = {
  * of each is the main one from settings; the rest are aliases such as
  * `%% flash card %%`, matched as typed, never by reading the comment.
  */
-export type Syntax = { marker: string; separators: readonly string[]; stops: readonly string[] };
+export type Syntax = { marker: string; separators: readonly string[]; stops: readonly string[]; exclude: string };
 
 export const DEFAULT_MARKER = ";;";
 export const DEFAULT_SEPARATOR = ";;;";
 export const DEFAULT_STOP = "__";
-export const DEFAULT_SYNTAX: Syntax = { marker: DEFAULT_MARKER, separators: [DEFAULT_SEPARATOR], stops: [DEFAULT_STOP] };
+export const DEFAULT_EXCLUDE = ":";
+export const DEFAULT_SYNTAX: Syntax = { marker: DEFAULT_MARKER, separators: [DEFAULT_SEPARATOR], stops: [DEFAULT_STOP], exclude: DEFAULT_EXCLUDE };
 
 /** Where a line sits: frontmatter, starting inside an open `%%` comment, or ordinary text. */
 type Zone = "front" | "comment" | "body";
@@ -229,6 +230,42 @@ function subtree(lines: Line[], index: number, indent: number): BodyLine[] {
  * Keeps only the first level of a subtree: the shallowest items and the text
  * or code that belongs to them. Deeper items are answers of their own cards.
  */
+/**
+ * A list item is excluded from a parent's answer when its text (minus a
+ * trailing ` ^id`) starts with the configured marker, with or without a
+ * following space. An empty marker disables this.
+ */
+function startsWithExclude(text: string, exclude: string): boolean {
+	return exclude !== "" && takeBlockId(text).text.startsWith(exclude);
+}
+
+/** Drops the exclusion marker and an optional following space from a question. */
+function withoutExcludePrefix(text: string, exclude: string): string {
+	if (exclude === "" || !text.startsWith(exclude)) return text;
+	return text.slice(exclude.length).replace(/^[ \t]+/, "").trim();
+}
+
+/** Drops items that start with the exclusion marker, and everything under them. */
+function withoutExcluded(body: BodyLine[], exclude: string): BodyLine[] {
+	if (exclude === "") return body;
+	const out: BodyLine[] = [];
+	let skipIndent: number | null = null;
+	for (const l of body) {
+		if (skipIndent !== null) {
+			if (l.kind !== "blank" && l.indent <= skipIndent) skipIndent = null;
+			else continue;
+		}
+		if (l.kind === "item" && startsWithExclude(l.text, exclude)) {
+			skipIndent = l.indent;
+			continue;
+		}
+		out.push(l);
+	}
+	while (out.at(-1)?.kind === "blank") out.pop();
+	while (out[0]?.kind === "blank") out.shift();
+	return out;
+}
+
 function firstLevel(body: BodyLine[]): BodyLine[] {
 	const min = Math.min(...body.flatMap((l) => (l.kind === "item" ? [l.indent] : [])));
 	if (!Number.isFinite(min)) return body;
@@ -305,13 +342,16 @@ type Found = { kind: CardKind; line: number; indent: number; question: string; a
 /** Outline cards: `inline` is the text after the marker ("" = answer from children). */
 type FoundOutline = { line: number; indent: number; question: string; inline: string; blockId: BlockId | null };
 
-function findOutline(lines: Line[], marker: string): FoundOutline[] {
+function findOutline(lines: Line[], syntax: Syntax): FoundOutline[] {
 	const found: FoundOutline[] = [];
 	lines.forEach((line, index) => {
 		if (line.kind !== "item") return;
 		const { text, blockId } = takeBlockId(line.text);
-		const split = splitCard(text, marker);
-		if (split) found.push({ line: index, indent: line.indent, blockId, ...split });
+		const split = splitCard(text, syntax.marker);
+		if (!split) return;
+		const question = withoutExcludePrefix(split.question, syntax.exclude);
+		if (question === "") return;
+		found.push({ line: index, indent: line.indent, blockId, question, inline: split.inline });
 	});
 	return found;
 }
@@ -374,12 +414,13 @@ function findMulti(lines: Line[], syntax: Syntax): Found[] {
 }
 
 function findCards(lines: Line[], syntax: Syntax): Found[] {
-	const outline = findOutline(lines, syntax.marker).flatMap((f): Found[] => {
+	const outline = findOutline(lines, syntax).flatMap((f): Found[] => {
 		let answer = f.inline;
 		if (answer === "") {
-			const body = subtree(lines, f.line, f.indent);
+			const body = withoutExcluded(subtree(lines, f.line, f.indent), syntax.exclude);
 			if (body.length === 0) return [];
 			answer = renderSubtree(firstLevel(body), syntax.marker);
+			if (answer === "") return [];
 		}
 		return [{ kind: "outline", line: f.line, indent: f.indent, question: f.question, answer, blockId: f.blockId }];
 	});
@@ -392,6 +433,11 @@ function findCards(lines: Line[], syntax: Syntax): Found[] {
  * - `- Q ;; A` → answer A.
  * - `- Q ;;` → answer is the item's direct children only (markers and block ids
  *   stripped); deeper items show up as the answer of their own card.
+ * - A direct child whose text starts with `exclude` (optional space after it)
+ *   is omitted from that answer, together with its descendants. The item can
+ *   still be its own card if it has the card marker; the prefix is not part of
+ *   its question, so existing records stay matched. If every child is omitted,
+ *   there is no card (same as an empty answer). An empty `exclude` disables this.
  * - Nested items with the marker become their own cards too.
  * Multi cards: see findMulti; the block id sits on the separator line.
  * A trailing ` ^id` is the card's block id and is not part of Q or A.
