@@ -37,6 +37,16 @@ describe("relocate", () => {
 		expect(relocate(withId!, parse("- Q ;; A"))).toBeNull();
 	});
 
+	it("follows a card that had no id after a block id is appended", () => {
+		const [card] = parse("- Q ;; A");
+		expect(relocate(card!, parse("- Q ;; A ^abc001"))).toMatchObject({ question: "Q", answer: "A", blockId: "abc001" });
+	});
+
+	it("still prefers a same-question card that has no id over one that already has one", () => {
+		const [, card] = parse("- Q ;; first ^aaa001\n- Q ;; second");
+		expect(relocate(card!, parse("- Q ;; first ^aaa001\n- Q ;; second"))?.answer).toBe("second");
+	});
+
 	it("re-renders a subtree answer after a child was added", () => {
 		const [card] = parse("- 三原色 ;; ^rgb001\n  - 赤\n  - 緑");
 		const after = parse("- 三原色 ;; ^rgb001\n  - 赤\n  - 緑\n  - 青");
@@ -90,6 +100,22 @@ describe("refreshQueue", () => {
 		const r = refreshQueue({ queue, path: "dir/n.md", oldPath: NOTE, noteCards: moved, seen, states, newRemaining: 20 });
 		expect(r.queue[0]?.path).toBe("dir/n.md");
 		expect(r.currentGone).toBe(false);
+	});
+
+	it("does not mark the current card gone when a block id is appended during a first rating", () => {
+		const cards = parse("- A ;; a\n- B ;; b");
+		const after = parse("- A ;; a ^aaa001\n- B ;; b");
+		const r = refreshQueue({
+			queue: cards,
+			path: NOTE,
+			noteCards: after,
+			seen: new Set(cards.flatMap(keysOf)),
+			states: {},
+			newRemaining: 20,
+		});
+		expect(r.currentGone).toBe(false);
+		expect(r.queue[0]).toMatchObject({ question: "A", blockId: "aaa001" });
+		expect(q(r.queue)).toEqual(["A", "B"]);
 	});
 });
 
@@ -255,6 +281,39 @@ describe("revertGrade", () => {
 		expect(session.undo).toHaveLength(0);
 		expect(revertGrade(session, data)).toBeNull();
 		expect(data.states).toEqual(statesBefore);
+	});
+
+	it("advances to the next card after an id is written mid-rating, and undo still works", () => {
+		const cards = parse("- A ;; a\n- B ;; b");
+		const session = sessionOf(cards);
+		const data = dataOf();
+		const before = captureCheckpoint(session, data, "");
+		const after = parse("- A ;; a ^aaa001\n- B ;; b");
+		const r = refreshQueue({
+			queue: session.queue,
+			path: NOTE,
+			noteCards: after,
+			seen: session.seen,
+			states: data.states,
+			newRemaining: 20,
+		});
+		expect(r.currentGone).toBe(false);
+		session.queue = r.queue;
+		const saved = session.queue[0]!;
+		expect(saved.blockId).toBe("aaa001");
+		const prev = stateOf(saved, data.states);
+		if (prev === undefined) data.newToday = { day: data.newToday.day, count: data.newToday.count + 1 };
+		data.states = withReview(data.states, saved, saved.blockId, review(prev, "easy", NOW));
+		const line = logLine(logEntry({ key: saved.key, at: NOW, grade: "easy", before: prev?.state ?? 0 }));
+		commitGrade(session, { ...before, queue: session.queue.slice(), logLine: line }, saved, data.states);
+		expect(session.queue[0]?.question).toBe("B");
+		expect(session.reviewed).toBe(1);
+
+		revertGrade(session, data);
+		expect(session.queue[0]).toMatchObject({ question: "A", blockId: "aaa001" });
+		expect(session.queue.map((c) => c.question)).toEqual(["A", "B"]);
+		expect(session.reviewed).toBe(0);
+		expect(stateOf(saved, data.states)).toBeUndefined();
 	});
 
 	it("removes a もう一回 card from the end of the queue and restores n/N", () => {
