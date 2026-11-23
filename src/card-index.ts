@@ -1,8 +1,36 @@
 // In-memory cache of parsed cards per note. Reads with cachedRead only.
-import { Notice, TFile, Vault } from "obsidian";
 import { type Card, type Syntax, dedupeAcrossNotes, mayHaveCards, parseCards } from "./parser";
 
+/** How many notes `ready()` / `reload()` may read at the same time. */
+export const READ_CONCURRENCY = 8;
+
+export type IndexedFile = {
+	path: string;
+	extension: string;
+	stat: { mtime: number };
+};
+
+export type IndexVault = {
+	getMarkdownFiles(): IndexedFile[];
+	cachedRead(file: IndexedFile): Promise<string>;
+};
+
 type Entry = { mtime: number; cards: Card[] };
+
+async function mapPool<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+	const out = new Array<R>(items.length);
+	let next = 0;
+	const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+		while (next < items.length) {
+			const i = next++;
+			const item = items[i];
+			if (item === undefined) break;
+			out[i] = await fn(item);
+		}
+	});
+	await Promise.all(workers);
+	return out;
+}
 
 export class CardIndex {
 	private readonly notes = new Map<string, Entry>();
@@ -12,8 +40,9 @@ export class CardIndex {
 	private loading: Promise<void> | null = null;
 
 	constructor(
-		private readonly vault: Vault,
+		private readonly vault: IndexVault,
 		private readonly syntax: () => Syntax,
+		private readonly onWarn?: (message: string) => void,
 	) {}
 
 	/** Reads every note once. Later calls reuse the result until `reload`. */
@@ -32,15 +61,15 @@ export class CardIndex {
 		this.notes.clear();
 		this.all = null;
 		const files = this.vault.getMarkdownFiles();
-		const failed = (await Promise.all(files.map((f) => this.read(f)))).filter((ok) => !ok).length;
-		if (failed > 0) new Notice(`Outline Flashcards: ${failed} 件のノートを読めませんでした`);
+		const failed = (await mapPool(files, READ_CONCURRENCY, (f) => this.read(f))).filter((ok) => !ok).length;
+		if (failed > 0) this.onWarn?.(`Outline Flashcards: ${failed} 件のノートを読めませんでした`);
 	}
 
 	/** Re-reads one note if it changed since the cached read. */
-	async update(file: TFile): Promise<void> {
+	async update(file: IndexedFile): Promise<void> {
 		if (file.extension !== "md") return;
 		if (this.notes.get(file.path)?.mtime === file.stat.mtime) return;
-		if (!(await this.read(file))) new Notice(`Outline Flashcards: ${file.path} を読めませんでした`);
+		if (!(await this.read(file))) this.onWarn?.(`Outline Flashcards: ${file.path} を読めませんでした`);
 	}
 
 	remove(path: string) {
@@ -49,12 +78,12 @@ export class CardIndex {
 	}
 
 	/** Legacy ids contain the path, so a renamed note is parsed again. */
-	async rename(file: TFile, oldPath: string) {
+	async rename(file: IndexedFile, oldPath: string) {
 		this.remove(oldPath);
 		await this.update(file);
 	}
 
-	private async read(file: TFile): Promise<boolean> {
+	private async read(file: IndexedFile): Promise<boolean> {
 		const gen = (this.generation.get(file.path) ?? 0) + 1;
 		this.generation.set(file.path, gen);
 		try {

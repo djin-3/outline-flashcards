@@ -24,6 +24,7 @@ import { ReviewModal } from "./review-modal";
 import { type ReviewCheckpoint, type ReviewScope, type ReviewSession, keysOf, refreshQueue } from "./session";
 import { REVIEW_LOG_FILE, logEntry, logLine, withoutLastLine } from "./review-log";
 import { type Grade, buildQueue, dayKey, review } from "./schedule";
+import { scheduleIdle } from "./startup";
 
 /** Thrown inside vault.process to leave the note untouched. */
 class NoWrite extends Error {}
@@ -52,7 +53,7 @@ export default class OutlineFlashcards extends Plugin {
 
 	async onload() {
 		this.data = parseData(await this.loadData());
-		this.index = new CardIndex(this.app.vault, () => syntaxOf(this.data.settings));
+		this.index = new CardIndex(this.app.vault, () => syntaxOf(this.data.settings), (message) => new Notice(message));
 		this.registerEditorExtension(flashField);
 
 		const ribbon = this.addRibbonIcon("layers", "Outline Flashcards: 全ノートを復習", () => {
@@ -100,34 +101,47 @@ export default class OutlineFlashcards extends Plugin {
 		});
 		this.addSettingTab(new SettingsTab(this.app, this));
 
+		// Do not read the vault or take startup events here: on mobile those
+		// events replay every file, and a full scan would compete with the first note.
+		// The first full read after idle covers anything that happened in between.
+		this.register(() => {
+			this.startCancelled = true;
+		});
+		this.app.workspace.onLayoutReady(() => {
+			scheduleIdle(() => this.startAfterLayout());
+		});
+	}
+
+	private startCancelled = false;
+
+	/** After layout-ready and an idle slot: listen, then read the vault for the badge. */
+	private startAfterLayout() {
+		if (this.startCancelled) return;
 		const refresh = this.requestBadgeRefresh;
 		// Tags come from the metadata cache, which updates after "modify".
 		this.registerEvent(this.app.metadataCache.on("changed", refresh));
 		this.registerEvent(this.app.metadataCache.on("resolved", refresh));
 		this.registerInterval(window.setInterval(refresh, 10 * 60_000));
-		// Vault events before layout-ready replay every file as "create"; the first full read covers them.
-		this.app.workspace.onLayoutReady(() => {
-			const update = (file: TAbstractFile) => {
-				if (!(file instanceof TFile)) return;
-				void this.index.update(file).then(() => {
-					refresh();
-					this.activeReview?.onNoteChanged(file.path);
-					this.refreshPaused(file.path);
-				});
-			};
-			this.registerEvent(this.app.vault.on("create", update));
-			this.registerEvent(this.app.vault.on("modify", update));
-			this.registerEvent(
-				this.app.vault.on("delete", (file) => {
-					this.index.remove(file.path);
-					refresh();
-					this.activeReview?.onNoteChanged(file.path);
-					this.refreshPaused(file.path);
-				}),
-			);
-			this.registerEvent(this.app.vault.on("rename", (file, oldPath) => void this.onRename(file, oldPath)));
-			void this.index.ready().then(() => this.refreshBadge());
-		});
+		const update = (file: TAbstractFile) => {
+			if (!(file instanceof TFile)) return;
+			void this.index.update(file).then(() => {
+				refresh();
+				this.activeReview?.onNoteChanged(file.path);
+				this.refreshPaused(file.path);
+			});
+		};
+		this.registerEvent(this.app.vault.on("create", update));
+		this.registerEvent(this.app.vault.on("modify", update));
+		this.registerEvent(
+			this.app.vault.on("delete", (file) => {
+				this.index.remove(file.path);
+				refresh();
+				this.activeReview?.onNoteChanged(file.path);
+				this.refreshPaused(file.path);
+			}),
+		);
+		this.registerEvent(this.app.vault.on("rename", (file, oldPath) => void this.onRename(file, oldPath)));
+		void this.index.ready().then(() => this.refreshBadge());
 	}
 
 	/** Cards in notes that pass the tag filter and excluded folders. */
