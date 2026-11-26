@@ -6,6 +6,8 @@ import { type ReviewState, fromSm2, parseFsrsState } from "./schedule";
 
 export type Settings = NoteFilter & {
 	newPerDay: number;
+	/** When true, shuffle due and new cards together at session start. */
+	randomOrder: boolean;
 	marker: string;
 	/** Multi-line cards: whole-line separator and stop strings, plus aliases (e.g. `%% flash card %%`). */
 	separator: string;
@@ -35,6 +37,7 @@ export type PluginData = {
 
 export const DEFAULT_SETTINGS: Settings = {
 	newPerDay: 20,
+	randomOrder: false,
 	marker: DEFAULT_MARKER,
 	separator: DEFAULT_SEPARATOR,
 	stop: DEFAULT_STOP,
@@ -114,6 +117,7 @@ export function parseData(raw: unknown): PluginData {
 		version: DATA_VERSION,
 		settings: {
 			newPerDay: newPerDay !== null && newPerDay >= 0 ? Math.floor(newPerDay) : DEFAULT_SETTINGS.newPerDay,
+			randomOrder: settings.randomOrder === true,
 			marker: typeof settings.marker === "string" && isValidMarker(settings.marker) ? settings.marker : DEFAULT_MARKER,
 			separator: lineSetting(settings.separator, DEFAULT_SEPARATOR),
 			stop: lineSetting(settings.stop, DEFAULT_STOP),

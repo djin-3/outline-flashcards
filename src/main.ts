@@ -23,7 +23,7 @@ import { flash, flashField } from "./flash";
 import { ReviewModal } from "./review-modal";
 import { type ReviewCheckpoint, type ReviewScope, type ReviewSession, keysOf, refreshQueue } from "./session";
 import { REVIEW_LOG_FILE, logEntry, logLine, withoutLastLine } from "./review-log";
-import { type Grade, buildQueue, dayKey, review } from "./schedule";
+import { type Grade, buildQueue, dayKey, review, sessionCards } from "./schedule";
 import { scheduleIdle } from "./startup";
 
 /** Thrown inside vault.process to leave the note untouched. */
@@ -221,7 +221,7 @@ export default class OutlineFlashcards extends Plugin {
 		}
 		this.stopPaused();
 		this.activeReview?.close();
-		const cards = [...queue.due, ...queue.fresh];
+		const cards = sessionCards(queue, { randomOrder: this.data.settings.randomOrder });
 		this.openReview({ queue: cards, seen: new Set(cards.flatMap(keysOf)), reviewed: 0, scope, undo: [] });
 	}
 
@@ -683,6 +683,12 @@ class SettingsTab extends PluginSettingTab {
 					const n = Number(value);
 					if (Number.isInteger(n) && n >= 0) void update(() => (settings.newPerDay = n));
 				}),
+			);
+		new Setting(containerEl)
+			.setName("ランダムに出す")
+			.setDesc("オンにすると、今日出すカードの順番だけを混ぜる。復習の間隔は変わらない。")
+			.addToggle((toggle) =>
+				toggle.setValue(settings.randomOrder).onChange((value) => void update(() => (settings.randomOrder = value))),
 			);
 		new Setting(containerEl)
 			.setName("対象タグ")

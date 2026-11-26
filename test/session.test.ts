@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type Card, parseCards } from "../src/parser";
 import { captureCheckpoint, commitGrade, deckLabel, deckTitle, keyAction, keysOf, noteCaption, refreshQueue, relocate, revertGrade, sessionProgress, type ReviewSession } from "../src/session";
 import { stateOf, type States, withReview } from "../src/records";
-import { fromSm2, review } from "../src/schedule";
+import { fromSm2, review, sessionCards } from "../src/schedule";
 import { logEntry, logLine, withoutLastLine } from "../src/review-log";
 
 const NOTE = "n.md";
@@ -314,6 +314,16 @@ describe("revertGrade", () => {
 		expect(session.queue.map((c) => c.question)).toEqual(["A", "B"]);
 		expect(session.reviewed).toBe(0);
 		expect(stateOf(saved, data.states)).toBeUndefined();
+	});
+
+	it("still appends もう一回 to the end after a shuffled start", () => {
+		const cards = parse("- A ;; a ^aaa001\n- B ;; b ^bbb001\n- C ;; c ^ccc001");
+		const start = sessionCards({ due: cards, fresh: [] }, { randomOrder: true, random: () => 0 });
+		expect(q(start)).toEqual(["B", "C", "A"]);
+		const data = dataOf();
+		const session = sessionOf(start);
+		gradeNow(session, data, "again");
+		expect(q(session.queue)).toEqual(["C", "A", "B"]);
 	});
 
 	it("removes a もう一回 card from the end of the queue and restores n/N", () => {

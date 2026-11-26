@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseData } from "../src/data";
 import { parseCards } from "../src/parser";
 import { logEntry, logLine } from "../src/review-log";
-import { type ReviewState, GRADES, buildQueue, fromSm2, isShortTerm, previewLabel, review } from "../src/schedule";
+import { type ReviewState, GRADES, buildQueue, fromSm2, isShortTerm, previewLabel, review, sessionCards, shuffle } from "../src/schedule";
 
 const NOW = new Date(2026, 10, 19, 12, 0).getTime();
 const MIN = 60_000;
@@ -119,6 +119,54 @@ describe("buildQueue", () => {
 	});
 });
 
+describe("shuffle", () => {
+	const seq = (values: number[]) => {
+		let i = 0;
+		return () => {
+			const v = values[i];
+			if (v === undefined) throw new Error(`random called ${i + 1} times, only ${values.length} values given`);
+			i += 1;
+			return v;
+		};
+	};
+
+	it("returns a permutation and does not mutate the input", () => {
+		const items = ["a", "b", "c"];
+		// Fisher-Yates with 0 always swaps i with 0: [a,b,c] -> [c,b,a] -> [b,c,a]
+		expect(shuffle(items, seq([0, 0]))).toEqual(["b", "c", "a"]);
+		expect(items).toEqual(["a", "b", "c"]);
+		expect(shuffle(["only"], seq([]))).toEqual(["only"]);
+		expect(shuffle([], seq([]))).toEqual([]);
+	});
+});
+
+describe("sessionCards", () => {
+	const cards = parseCards("n.md", ["- a ;; 1", "- b ;; 2", "- c ;; 3", "- d ;; 4", "- e ;; 5"].join("\n"));
+	const [a, b, c, d, e] = cards;
+	const at = (due: number): ReviewState => ({ ...fromSm2({ due, interval: 1, ease: 2.5, reps: 1, lapses: 0 }) });
+	const questions = (list: { question: string }[]) => list.map((x) => x.question);
+
+	it("keeps due-then-new order when randomOrder is off", () => {
+		const states = { [a!.key]: at(NOW - 1000), [b!.key]: at(NOW - 5000) };
+		const q = buildQueue(cards, states, NOW, 2);
+		expect(questions(q.due)).toEqual(["b", "a"]);
+		expect(questions(q.fresh)).toEqual(["c", "d"]);
+		expect(questions(sessionCards(q, { randomOrder: false }))).toEqual(["b", "a", "c", "d"]);
+	});
+
+	it("shuffles the same capped set when randomOrder is on", () => {
+		const states = { [a!.key]: at(NOW - 1000), [b!.key]: at(NOW - 5000) };
+		const q = buildQueue(cards, states, NOW, 2);
+		const random = () => 0;
+		const start = sessionCards(q, { randomOrder: true, random });
+		expect(questions(start)).toEqual(["a", "c", "d", "b"]);
+		expect([...questions(start)].sort()).toEqual(["a", "b", "c", "d"]);
+		expect(questions(start)).not.toEqual(["b", "a", "c", "d"]);
+		expect(questions(q.fresh)).toEqual(["c", "d"]);
+		expect(e && questions(start).includes(e.question)).toBe(false);
+	});
+});
+
 describe("parseData", () => {
 	const SM2 = { due: NOW, interval: 3, ease: 2.5, reps: 2, lapses: 0 };
 
@@ -137,6 +185,7 @@ describe("parseData", () => {
 		const old = parseData({ settings: { newPerDay: 7 }, states: {}, newToday: { day: "2026-11-19", count: 2 } });
 		expect(old.settings).toEqual({
 			newPerDay: 7,
+			randomOrder: false,
 			marker: ";;",
 			separator: ";;;",
 			stop: "__",
@@ -176,6 +225,14 @@ describe("parseData", () => {
 		const s = Object.values(parseData({ states: raw }).states)[0]!;
 		expect(s).toMatchObject({ due: 1795186800000, stability: 1, state: 2 });
 		expect(s.difficulty).toBeCloseTo(5.625);
+	});
+
+	it("reads randomOrder only when it is the boolean true, otherwise off", () => {
+		expect(parseData(undefined).settings.randomOrder).toBe(false);
+		expect(parseData({ settings: { randomOrder: true } }).settings.randomOrder).toBe(true);
+		expect(parseData({ settings: { randomOrder: false } }).settings.randomOrder).toBe(false);
+		expect(parseData({ settings: { randomOrder: "true" } }).settings.randomOrder).toBe(false);
+		expect(parseData({ settings: { randomOrder: 1 } }).settings.randomOrder).toBe(false);
 	});
 
 	it("reads expandedDecks as its own key, separate from settings and states", () => {

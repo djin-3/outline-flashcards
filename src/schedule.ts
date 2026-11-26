@@ -170,3 +170,28 @@ export function buildQueue(cards: Card[], states: Readonly<States>, now: number,
 	due.sort((a, b) => a.at - b.at);
 	return { due: due.map((d) => d.card), fresh };
 }
+
+/**
+ * A copy of `items` in a new order. `random` is like Math.random: each call
+ * returns a number in [0, 1). The input is not mutated.
+ */
+export function shuffle<T>(items: readonly T[], random: () => number): T[] {
+	const out = items.slice();
+	for (let i = out.length - 1; i > 0; i--) {
+		const j = Math.floor(random() * (i + 1));
+		const a = out[i]!;
+		out[i] = out[j]!;
+		out[j] = a;
+	}
+	return out;
+}
+
+/**
+ * The cards shown at session start. Off: due (oldest first), then new, in the
+ * order `buildQueue` already chose. On: the same cards, shuffled together.
+ * The daily new-card cap is applied before this, so the set does not change.
+ */
+export function sessionCards(queue: Queue, opts: { randomOrder: boolean; random?: () => number }): Card[] {
+	const cards = [...queue.due, ...queue.fresh];
+	return opts.randomOrder ? shuffle(cards, opts.random ?? Math.random) : cards;
+}
