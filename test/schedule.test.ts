@@ -186,6 +186,7 @@ describe("parseData", () => {
 		expect(old.settings).toEqual({
 			newPerDay: 7,
 			randomOrder: false,
+			autoOptimize: true,
 			marker: ";;",
 			separator: ";;;",
 			stop: "__",

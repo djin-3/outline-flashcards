@@ -65,6 +65,13 @@ export function parseReviewLog(text: string): { entries: LogEntry[]; skipped: nu
 	return { entries, skipped };
 }
 
+/** Lines that are not blank: the size of the log, counted without parsing each one. */
+export function countEntries(text: string): number {
+	let n = 0;
+	for (const line of text.split("\n")) if (line.trim() !== "") n++;
+	return n;
+}
+
 export type TrainingCsv = {
 	/** Header plus one row per rating, in the column order the optimizer reads. */
 	csv: string;

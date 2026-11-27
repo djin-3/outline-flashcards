@@ -1,5 +1,6 @@
-// Copies the four plugin files into release/ and zips them as outline-flashcards/.
+// Copies the plugin files into release/ and zips them as outline-flashcards/.
 // The fourth is the optimizer's wasm, taken from the npm package so it is exactly what was tested.
+// The fifth, THIRD-PARTY-NOTICES.txt, travels with the wasm; Obsidian ignores it.
 import { cpSync, mkdirSync, rmSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -10,6 +11,7 @@ const files = [
 	["manifest.json", "manifest.json"],
 	["styles.css", "styles.css"],
 	[`node_modules/@open-spaced-repetition/binding-wasm32-wasip1/${WASM}`, WASM],
+	["THIRD-PARTY-NOTICES.txt", "THIRD-PARTY-NOTICES.txt"],
 ];
 rmSync("release", { recursive: true, force: true });
 mkdirSync("release/outline-flashcards", { recursive: true });

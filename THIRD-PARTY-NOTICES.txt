@@ -41,8 +41,11 @@ the npm package @open-spaced-repetition/binding-wasm32-wasip1 0.6.3 (MIT, sectio
 It contains fsrs-rs (https://github.com/open-spaced-repetition/fsrs-rs), which is
 under the BSD 3-Clause License below, and the other Rust crates compiled into it
 (for example csv, itertools, jiff, napi, rand, tokio), each under its own license.
-Their full list and texts are in the package's source repository and are not
-reproduced here.
+Their texts are in the package's source repository and are not reproduced here.
+The 79 crates in the binding's Cargo.lock were checked by license type on
+crates.io: all are MIT, Apache-2.0, ISC, Zlib, BSL-1.0 or Unlicense, alone or as
+one of the options. None is copyleft-only. The crates that fsrs-rs itself pulls
+in were not checked.
 
 BSD 3-Clause License
 

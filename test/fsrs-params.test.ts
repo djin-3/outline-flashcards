@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseData } from "../src/data";
-import { type FsrsParams, NO_PARAMS, applyParams, describeParams, parseFsrsParams, parseFsrsSaved, swapParams } from "../src/fsrs-params";
+import { type AutoRecord, type FsrsParams, NO_PARAMS, applyParams, describeAuto, describeParams, parseAutoRecord, parseFsrsParams, parseFsrsSaved, swapParams, withAuto } from "../src/fsrs-params";
 import { DEFAULT_WEIGHTS, fromSm2, isDefaultWeights, previewLabel, review } from "../src/schedule";
 
 const weights = (bump = 0) => DEFAULT_WEIGHTS.map((w) => w + bump);
@@ -35,20 +35,47 @@ describe("describeParams", () => {
 	});
 });
 
+const record = (over: Partial<AutoRecord> = {}): AutoRecord => ({ at: 9, entries: 120, outcome: "kept", detail: "見送りました。", ...over });
+
+describe("the last automatic check", () => {
+	it("is kept when the weights change, so a reset cannot erase when the last check ran", () => {
+		const s = withAuto(applyParams(NO_PARAMS, params(0.1)), record());
+		expect(applyParams(s, null).auto).toEqual(record());
+		expect(swapParams(applyParams(s, null)).auto).toEqual(record());
+	});
+
+	it("is read back, and a malformed one is dropped without losing the weights", () => {
+		expect(parseAutoRecord(record())).toEqual(record());
+		expect(parseAutoRecord({ ...record(), outcome: "exploded" })).toBeNull();
+		expect(parseAutoRecord({ ...record(), at: "yesterday" })).toBeNull();
+		expect(parseAutoRecord({ ...record(), entries: -1 })).toBeNull();
+		expect(parseFsrsSaved({ current: params(0.1), auto: { nonsense: true } })).toEqual({ current: params(0.1), previous: null, auto: null });
+		expect(parseAutoRecord({ ...record(), detail: "x".repeat(1000) })?.detail).toHaveLength(300);
+	});
+
+	it("says what happened, or why nothing has yet", () => {
+		const day = (ms: number) => `day${ms}`;
+		expect(describeAuto(null, false, day)).toBe("自動の最適化はオフです。");
+		expect(describeAuto(record(), false, day)).toBe("自動の最適化はオフです。");
+		expect(describeAuto(null, true, day)).toContain("100 件");
+		expect(describeAuto(record(), true, day)).toBe("最後の確認は day9。見送りました。");
+	});
+});
+
 describe("saved weights and the undo slot", () => {
 	it("applies new weights and remembers the ones before", () => {
 		const a = applyParams(NO_PARAMS, params(0.1));
-		expect(a).toEqual({ current: params(0.1), previous: null });
+		expect(a).toEqual({ current: params(0.1), previous: null, auto: null });
 		const b = applyParams(a, params(0.2));
-		expect(b).toEqual({ current: params(0.2), previous: params(0.1) });
+		expect(b).toEqual({ current: params(0.2), previous: params(0.1), auto: null });
 	});
 
 	it("reset to defaults is reversible: swapping brings the weights back, swapping again resets again", () => {
 		const trained = applyParams(NO_PARAMS, params(0.1));
 		const reset = applyParams(trained, null);
-		expect(reset).toEqual({ current: null, previous: params(0.1) });
+		expect(reset).toEqual({ current: null, previous: params(0.1), auto: null });
 		const restored = swapParams(reset);
-		expect(restored).toEqual({ current: params(0.1), previous: null });
+		expect(restored).toEqual({ current: params(0.1), previous: null, auto: null });
 		expect(swapParams(restored)).toEqual(reset);
 	});
 
@@ -64,14 +91,14 @@ describe("saved weights and the undo slot", () => {
 describe("data.json", () => {
 	it("has no weights by default and reads a saved set back", () => {
 		expect(parseData(undefined).fsrs).toEqual(NO_PARAMS);
-		const saved = { current: params(0.1), previous: params(0.2) };
+		const saved = { current: params(0.1), previous: params(0.2), auto: { at: 9, entries: 120, outcome: "adopted", detail: "採用しました。" } };
 		const roundTrip = parseData(JSON.parse(JSON.stringify(parseData({ fsrs: saved }))));
 		expect(roundTrip.fsrs).toEqual(saved);
 	});
 
 	it("falls back per slot: a bad current does not lose a good previous", () => {
 		const d = parseData({ fsrs: { current: { model: "FSRS-9", weights: [] }, previous: params(0.2) } });
-		expect(d.fsrs).toEqual({ current: null, previous: params(0.2) });
+		expect(d.fsrs).toEqual({ current: null, previous: params(0.2), auto: null });
 	});
 
 	it("does not touch settings or card records", () => {
@@ -108,5 +135,27 @@ describe("scheduling with weights", () => {
 		expect(isDefaultWeights(DEFAULT_WEIGHTS.map((w) => Math.fround(w)))).toBe(true);
 		expect(isDefaultWeights(weights(0.5))).toBe(false);
 		expect(isDefaultWeights([...DEFAULT_WEIGHTS].slice(0, 20))).toBe(false);
+	});
+});
+
+describe("the automatic switch and the trim time in data.json", () => {
+	it("is on by default, and only an explicit false turns it off", () => {
+		expect(parseData(undefined).settings.autoOptimize).toBe(true);
+		expect(parseData({ settings: {} }).settings.autoOptimize).toBe(true);
+		expect(parseData({ settings: { autoOptimize: "no" } }).settings.autoOptimize).toBe(true);
+		expect(parseData({ settings: { autoOptimize: false } }).settings.autoOptimize).toBe(false);
+	});
+
+	it("reads the last trim time, 0 when missing or bad", () => {
+		expect(parseData(undefined).logsTrimmedAt).toBe(0);
+		expect(parseData({ logsTrimmedAt: 1234 }).logsTrimmedAt).toBe(1234);
+		expect(parseData({ logsTrimmedAt: "x" }).logsTrimmedAt).toBe(0);
+		expect(parseData({ logsTrimmedAt: -5 }).logsTrimmedAt).toBe(0);
+	});
+
+	it("opens a 0.12.0 data.json (weights without a check record) unchanged", () => {
+		const d = parseData({ fsrs: { current: params(0.1), previous: null } });
+		expect(d.fsrs).toEqual({ current: params(0.1), previous: null, auto: null });
+		expect(d.settings.autoOptimize).toBe(true);
 	});
 });

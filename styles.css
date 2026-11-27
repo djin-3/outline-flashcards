@@ -455,14 +455,3 @@ button.outline-flashcards-deck-tool:focus-visible {
 	from { background-color: var(--text-highlight-bg, rgba(255, 208, 0, 0.4)); }
 	to { background-color: transparent; }
 }
-
-/* 係数を最適化 window. */
-.modal.outline-flashcards-optimize { max-width: min(92vw, 520px); }
-.outline-flashcards-optimize-warn { color: var(--text-warning, var(--text-error)); }
-.outline-flashcards-optimize-note { color: var(--text-muted); font-size: var(--font-ui-small, 13px); }
-.outline-flashcards-optimize-weights { margin: 0.5em 0 0.75em; }
-.outline-flashcards-optimize-weights summary { cursor: pointer; color: var(--text-muted); }
-.outline-flashcards-optimize-weights table { margin-top: 0.4em; font-variant-numeric: tabular-nums; font-size: var(--font-ui-smaller, 12px); }
-.outline-flashcards-optimize-weights th,
-.outline-flashcards-optimize-weights td { padding: 1px 0.75em 1px 0; text-align: left; }
-.outline-flashcards-optimize .outline-flashcards-actions { margin-top: 0.75em; flex-wrap: wrap; justify-content: flex-end; }

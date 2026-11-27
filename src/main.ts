@@ -21,19 +21,24 @@ import { migrateLegacy, moveLegacyKeys, stateOf, unusedKeys, withReview } from "
 import { DeckModal } from "./deck-modal";
 import { type DeckRow, deckRows } from "./decks";
 import { flash, flashField } from "./flash";
-import { type FsrsParams, FSRS_MODEL, applyParams, describeParams, swapParams } from "./fsrs-params";
-import { OptimizeModal } from "./optimize-modal";
-import { OptimizerError, WASM_FILE, optimize } from "./optimizer";
+import { FIRST_MIN_ENTRIES, autoDue, describeJudgement, tooFewDetail } from "./auto-optimize";
+import { type AutoRecord, FSRS_MODEL, applyParams, describeAuto, describeParams, swapParams, withAuto } from "./fsrs-params";
+import { ERROR_LOG_FILE, trimDue, trimErrorLog, trimReviewLog } from "./log-trim";
+import { OptimizerError, WASM_FILE, autoOptimize } from "./optimizer";
 import { ReviewModal } from "./review-modal";
 import { type ReviewCheckpoint, type ReviewScope, type ReviewSession, keysOf, refreshQueue } from "./session";
-import { REVIEW_LOG_FILE, logEntry, logLine, withoutLastLine } from "./review-log";
-import { DEFAULT_WEIGHTS, type Grade, buildQueue, dayKey, review, sessionCards } from "./schedule";
+import { REVIEW_LOG_FILE, countEntries, logEntry, logLine, parseReviewLog, withoutLastLine } from "./review-log";
+import { recoverFile, replaceFile } from "./safe-write";
+import { type Grade, buildQueue, dayKey, review, sessionCards } from "./schedule";
 import { scheduleIdle } from "./startup";
 
 /** Thrown inside vault.process to leave the note untouched. */
 class NoWrite extends Error {}
 
-const ERROR_LOG_FILE = "error-log.jsonl";
+/** The automatic upkeep (trim, optimize) waits this long after start, so it never competes with the first note. */
+const STARTUP_DELAY_MS = 90_000;
+/** ...and this long after a review window closes. */
+const AFTER_SESSION_MS = 15_000;
 
 const ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -110,6 +115,17 @@ export default class OutlineFlashcards extends Plugin {
 		// The first full read after idle covers anything that happened in between.
 		this.register(() => {
 			this.startCancelled = true;
+			if (this.maintenanceTimer !== null) window.clearTimeout(this.maintenanceTimer);
+		});
+		// A trim that was cut off must be undone before anything appends to the logs.
+		void this.inLogLock(async () => {
+			for (const file of [REVIEW_LOG_FILE, ERROR_LOG_FILE]) {
+				try {
+					await recoverFile(this.app.vault.adapter, normalizePath(`${this.pluginDir()}/${file}`));
+				} catch (error) {
+					console.error(`Outline Flashcards: could not check ${file}`, error);
+				}
+			}
 		});
 		this.app.workspace.onLayoutReady(() => {
 			scheduleIdle(() => this.startAfterLayout());
@@ -123,6 +139,7 @@ export default class OutlineFlashcards extends Plugin {
 		if (this.startCancelled) return;
 		const refresh = this.requestBadgeRefresh;
 		// Tags come from the metadata cache, which updates after "modify".
+		this.requestMaintenance(STARTUP_DELAY_MS);
 		this.registerEvent(this.app.metadataCache.on("changed", refresh));
 		this.registerEvent(this.app.metadataCache.on("resolved", refresh));
 		this.registerInterval(window.setInterval(refresh, 10 * 60_000));
@@ -237,6 +254,7 @@ export default class OutlineFlashcards extends Plugin {
 	reviewClosed(modal: ReviewModal) {
 		if (this.activeReview === modal) this.activeReview = null;
 		void this.refreshBadge();
+		this.requestMaintenance(AFTER_SESSION_MS);
 	}
 
 	/** Tags of a note (frontmatter and inline, with #), from the metadata cache. */
@@ -377,8 +395,10 @@ export default class OutlineFlashcards extends Plugin {
 		const path = normalizePath(`${this.pluginDir()}/${REVIEW_LOG_FILE}`);
 		const { adapter } = this.app.vault;
 		try {
-			if (await adapter.exists(path)) await adapter.append(path, line);
-			else await adapter.write(path, line);
+			await this.inLogLock(async () => {
+				if (await adapter.exists(path)) await adapter.append(path, line);
+				else await adapter.write(path, line);
+			});
 		} catch (error) {
 			console.error(`Outline Flashcards: failed to append to ${path}`, error);
 			new Notice("Outline Flashcards: 復習ログを書けませんでした（評価は保存済み）");
@@ -391,11 +411,13 @@ export default class OutlineFlashcards extends Plugin {
 		const path = normalizePath(`${this.pluginDir()}/${REVIEW_LOG_FILE}`);
 		const { adapter } = this.app.vault;
 		try {
-			if (!(await adapter.exists(path))) return;
-			const text = await adapter.read(path);
-			const next = withoutLastLine(text, line);
-			if (next === null) return;
-			await adapter.write(path, next);
+			await this.inLogLock(async () => {
+				if (!(await adapter.exists(path))) return;
+				const text = await adapter.read(path);
+				const next = withoutLastLine(text, line);
+				if (next === null) return;
+				await adapter.write(path, next);
+			});
 		} catch (error) {
 			console.error(`Outline Flashcards: failed to trim ${path}`, error);
 			new Notice("Outline Flashcards: 復習ログの取り消しに失敗しました（記録は戻しています）");
@@ -443,33 +465,99 @@ export default class OutlineFlashcards extends Plugin {
 		const { adapter } = this.app.vault;
 		try {
 			const line = JSON.stringify(entry) + "\n";
-			if (await adapter.exists(path)) await adapter.append(path, line);
-			else await adapter.write(path, line);
+			await this.inLogLock(async () => {
+				if (await adapter.exists(path)) await adapter.append(path, line);
+				else await adapter.write(path, line);
+			});
 		} catch (error) {
 			console.error(`Outline Flashcards: failed to append to ${path}`, error);
 		}
 	}
 
-	private optimizing = false;
+	/** Serializes every write to the two log files, so a trim never overlaps an append. Never rejects. */
+	private logLock: Promise<void> = Promise.resolve();
+
+	private inLogLock<T>(work: () => Promise<T>): Promise<T> {
+		const run = this.logLock.then(work);
+		this.logLock = run.then(
+			() => undefined,
+			() => undefined,
+		);
+		return run;
+	}
+
+	private maintenanceTimer: number | null = null;
+	private maintaining = false;
+
+	/** Runs the upkeep once, `delayMs` from now. A later request replaces an earlier one. */
+	private requestMaintenance(delayMs: number) {
+		if (this.startCancelled) return;
+		if (this.maintenanceTimer !== null) window.clearTimeout(this.maintenanceTimer);
+		this.maintenanceTimer = window.setTimeout(() => {
+			this.maintenanceTimer = null;
+			void this.runMaintenance();
+		}, delayMs);
+	}
 
 	/**
-	 * 係数を最適化: reads review-log.jsonl, trains FSRS-6 weights, and shows the
-	 * result. Nothing is saved until the user confirms. Pressed by hand only.
+	 * The upkeep: trim the logs, then re-fit the FSRS weights, each only when its
+	 * own condition says so. Not during a review (the closing window asks again),
+	 * and never two at once. Nothing here shows a window or a failure notice.
 	 */
-	async optimizeFsrs(onChanged: () => void) {
-		if (this.optimizing) {
-			new Notice("Outline Flashcards: 最適化はすでに計算中です");
-			return;
-		}
-		this.optimizing = true;
-		const current = this.data.fsrs.current?.weights;
-		const modal = new OptimizeModal(this.app, current ?? DEFAULT_WEIGHTS, (next) => {
-			void this.applyFsrs({ ...next, at: Date.now() }).then(onChanged);
-		});
-		modal.open();
-		modal.showWorking();
+	private async runMaintenance() {
+		if (this.maintaining || this.startCancelled || this.activeReview || this.paused) return;
+		this.maintaining = true;
 		try {
-			const { adapter } = this.app.vault;
+			await this.trimLogsIfDue();
+			await this.autoOptimizeIfDue();
+		} finally {
+			this.maintaining = false;
+		}
+	}
+
+	/** Keeps review-log.jsonl and error-log.jsonl from growing without end (see log-trim.ts). Never throws. */
+	private async trimLogsIfDue() {
+		const now = Date.now();
+		if (!trimDue(now, this.data.logsTrimmedAt)) return;
+		// Saved first: a failure waits a week like a success, it does not repeat on every launch.
+		this.data.logsTrimmedAt = now;
+		await this.save();
+		const { adapter } = this.app.vault;
+		const jobs: { file: string; next: (text: string) => string | null }[] = [
+			{
+				file: REVIEW_LOG_FILE,
+				next: (text) => {
+					const trimmed = trimReviewLog(parseReviewLog(text).entries, now);
+					return trimmed.droppedEntries > 0 ? trimmed.keep.map(logLine).join("") : null;
+				},
+			},
+			{ file: ERROR_LOG_FILE, next: trimErrorLog },
+		];
+		for (const job of jobs) {
+			const path = normalizePath(`${this.pluginDir()}/${job.file}`);
+			try {
+				await this.inLogLock(async () => {
+					if (!(await adapter.exists(path))) return;
+					const next = job.next(await adapter.read(path));
+					if (next !== null) await replaceFile(adapter, path, next);
+				});
+			} catch (error) {
+				console.error(`Outline Flashcards: could not trim ${job.file}`, error);
+				await this.appendErrorLine(this.optimizerErrorEntry("trim", error, { where: "trim-log", file: job.file }));
+			}
+		}
+	}
+
+	/**
+	 * Re-fits the FSRS weights when `autoDue` says so, and keeps them only when
+	 * they predict better on recent reviews they were not trained on. A failure
+	 * goes to the console and error-log.jsonl, and waits for the next condition.
+	 */
+	private async autoOptimizeIfDue() {
+		const { adapter } = this.app.vault;
+		const startedWith = this.data.fsrs.current;
+		let entries = 0;
+		try {
 			const logPath = normalizePath(`${this.pluginDir()}/${REVIEW_LOG_FILE}`);
 			let logText = "";
 			try {
@@ -477,35 +565,56 @@ export default class OutlineFlashcards extends Plugin {
 			} catch (error) {
 				throw new OptimizerError("log", error);
 			}
-			// Let the "計算中" text paint before the calculation holds the thread.
-			await new Promise<void>((resolve) => window.setTimeout(resolve, 50));
+			entries = countEntries(logText);
+			if (!autoDue({ enabled: this.data.settings.autoOptimize, now: Date.now(), entries, last: this.data.fsrs.auto })) return;
 			const wasmPath = normalizePath(`${this.pluginDir()}/${WASM_FILE}`);
-			const result = await optimize({
+			const result = await autoOptimize({
 				logText,
 				readWasm: () => adapter.readBinary(wasmPath),
 				timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 				offsetMinutes: -new Date().getTimezoneOffset(),
+				current: startedWith?.weights ?? null,
+				// Let the screen paint between the heavy steps, so a phone does not look frozen.
+				yieldToUi: () => new Promise<void>((resolve) => window.setTimeout(resolve, 30)),
 			});
-			modal.showResult(result);
+			// The user stepped the weights back by hand while this ran: leave their choice alone.
+			if (this.data.fsrs.current !== startedWith) return;
+			const now = Date.now();
+			if (result.kind === "judged" && result.judgement.adopt && result.weights !== null) {
+				const j = result.judgement;
+				const record: AutoRecord = { at: now, entries, outcome: "adopted", detail: describeJudgement(j) };
+				this.data.fsrs = withAuto(applyParams(this.data.fsrs, { model: FSRS_MODEL, weights: result.weights, at: now, items: result.items }), record);
+				await this.save();
+				new Notice(`Outline Flashcards: 係数を最適化しました（予測のはずれ ${j.baseline.toFixed(3)} → ${j.candidate.toFixed(3)}）`);
+				return;
+			}
+			const detail =
+				result.kind === "judged"
+					? result.judgement.adopt
+						? "見送りました。全体で学習し直すと既定の係数と同じになったためです。"
+						: describeJudgement(result.judgement)
+					: tooFewDetail(result.kind === "too-few" ? result.items : 0);
+			const outcome = result.kind === "judged" ? "kept" : "too-few";
+			this.data.fsrs = withAuto(this.data.fsrs, { at: now, entries, outcome, detail });
+			await this.save();
 		} catch (error) {
 			const stage = error instanceof OptimizerError ? error.stage : "other";
-			const reason = error instanceof OptimizerError ? error.reason : error instanceof Error ? error.message : String(error);
-			console.error(`Outline Flashcards: FSRS optimizer failed at "${stage}"`, error);
-			new Notice(`Outline Flashcards: 係数の最適化に失敗しました（${stage}）。詳しくは error-log.jsonl か、コンソールの赤い行を見てください`);
+			console.error(`Outline Flashcards: automatic FSRS optimization failed at "${stage}"`, error);
 			await this.appendErrorLine(this.optimizerErrorEntry(stage, error));
-			modal.showFailure(stage, reason);
-		} finally {
-			this.optimizing = false;
+			const reason = error instanceof OptimizerError ? error.reason : error instanceof Error ? error.message : String(error);
+			// `entries` is 0 when the log itself could not be read; the floor keeps that from counting as a doubling at once.
+			this.data.fsrs = withAuto(this.data.fsrs, { at: Date.now(), entries: Math.max(entries, FIRST_MIN_ENTRIES), outcome: "failed", detail: `失敗しました（${stage}）。次の確認まで待ちます。理由: ${reason.slice(0, 120)}` });
+			await this.save();
 		}
 	}
 
 	/** What a remote reader needs to trace the failure: stage, stacks (with cause), and the host. */
-	private optimizerErrorEntry(stage: string, error: unknown) {
+	private optimizerErrorEntry(stage: string, error: unknown, extra: { where: string; file?: string } = { where: "optimizer" }) {
 		const stackOf = (e: unknown): string => (e instanceof Error ? (e.stack ?? e.message) : String(e));
 		return {
 			t: new Date().toISOString(),
 			v: this.manifest.version,
-			where: "optimizer",
+			...extra,
 			stage,
 			error: stackOf(error),
 			cause: error instanceof OptimizerError ? stackOf(error.cause) : null,
@@ -520,23 +629,33 @@ export default class OutlineFlashcards extends Plugin {
 		};
 	}
 
-	/** Uses `next` from the next rating on. Existing card records are not touched. */
-	async applyFsrs(next: Omit<FsrsParams, "model"> & { model?: typeof FSRS_MODEL }) {
-		this.data.fsrs = applyParams(this.data.fsrs, { model: FSRS_MODEL, weights: next.weights, at: next.at, items: next.items });
-		await this.save();
-		new Notice("Outline Flashcards: 新しい係数を保存しました。次の評価から使います");
+	/**
+	 * After the user steps the weights back by hand, the automatic check waits for
+	 * the log to double or a month to pass, so it does not undo the choice at once.
+	 */
+	private async holdAuto(detail: string): Promise<AutoRecord> {
+		let entries = this.data.fsrs.auto?.entries ?? 0;
+		try {
+			const path = normalizePath(`${this.pluginDir()}/${REVIEW_LOG_FILE}`);
+			if (await this.app.vault.adapter.exists(path)) entries = countEntries(await this.app.vault.adapter.read(path));
+		} catch (error) {
+			console.error("Outline Flashcards: could not count the review log", error);
+		}
+		return { at: Date.now(), entries, outcome: "held", detail };
 	}
 
 	/** Back to the default weights. The weights in use stay in the undo slot. */
 	async resetFsrs() {
-		this.data.fsrs = applyParams(this.data.fsrs, null);
+		const held = await this.holdAuto("既定に戻したため、復習の記録が倍になるか 1 か月たつまで、自動の確認は待ちます。");
+		this.data.fsrs = withAuto(applyParams(this.data.fsrs, null), held);
 		await this.save();
 		new Notice("Outline Flashcards: 既定の係数に戻しました。「前の係数に戻す」で元に戻せます");
 	}
 
 	/** Swaps the weights in use with the previous ones (twice = back where it was). */
 	async swapFsrs() {
-		this.data.fsrs = swapParams(this.data.fsrs);
+		const held = await this.holdAuto("係数を入れ替えたため、復習の記録が倍になるか 1 か月たつまで、自動の確認は待ちます。");
+		this.data.fsrs = withAuto(swapParams(this.data.fsrs), held);
 		await this.save();
 		new Notice("Outline Flashcards: 前の係数に入れ替えました");
 	}
@@ -810,17 +929,23 @@ class SettingsTab extends PluginSettingTab {
 			);
 
 		const fsrs = this.plugin.data.fsrs;
+		const day = (ms: number) => dayKey(ms);
 		new Setting(containerEl).setName("FSRS の係数").setHeading();
+		new Setting(containerEl).setName("今使っている係数").setDesc(describeParams(fsrs.current, day));
 		new Setting(containerEl)
-			.setName("今使っている係数")
-			.setDesc(describeParams(fsrs.current, (ms) => dayKey(ms)));
-		new Setting(containerEl)
-			.setName("係数を最適化")
-			.setDesc("復習ログ（review-log.jsonl）から、自分用の係数を計算する。押したときだけ動き、外部には送らない。確認してから保存する。すでに付いたカードの期限は変えず、次の評価から使う。")
-			.addButton((button) => button.setButtonText("最適化").onClick(() => void this.plugin.optimizeFsrs(() => this.display())));
+			.setName("自動で最適化")
+			.setDesc("復習が 100 件たまったあと、復習を終えてしばらくすると、自分用の係数を自動で確認する。その後は、記録が倍になるか 1 か月たつたびに確認する。新しい係数が、まだ学習に使っていない最近の復習を、既定の係数と今の係数のどちらよりもよく言い当てたときだけ採用する。すでに付いたカードの期限は変えず、次の評価から使う。外部には送らない。")
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.data.settings.autoOptimize).onChange(async (value) => {
+					this.plugin.data.settings.autoOptimize = value;
+					await this.plugin.save();
+					this.display();
+				}),
+			);
+		new Setting(containerEl).setName("最後の確認").setDesc(describeAuto(fsrs.auto, this.plugin.data.settings.autoOptimize, day));
 		new Setting(containerEl)
 			.setName("既定に戻す")
-			.setDesc("最適化した係数をやめて、既定の係数に戻す。「前の係数に戻す」で元に戻せる。")
+			.setDesc("最適化した係数をやめて、既定の係数に戻す。「前の係数に戻す」で元に戻せる。戻したあと、記録が倍になるか 1 か月たつまで、自動の確認は待つ。")
 			.addButton((button) =>
 				button
 					.setButtonText("既定に戻す")
@@ -830,7 +955,7 @@ class SettingsTab extends PluginSettingTab {
 		if (fsrs.previous !== null) {
 			new Setting(containerEl)
 				.setName("前の係数に戻す")
-				.setDesc(`ひとつ前の係数（${describeParams(fsrs.previous, (ms) => dayKey(ms)).replace("を使っています。", "")}）と入れ替える。もう一度押すと元に戻る。`)
+				.setDesc(`ひとつ前の係数（${describeParams(fsrs.previous, day).replace("を使っています。", "")}）と入れ替える。もう一度押すと元に戻る。`)
 				.addButton((button) => button.setButtonText("入れ替える").onClick(() => void this.plugin.swapFsrs().then(() => this.display())));
 		}
 	}

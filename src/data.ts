@@ -9,6 +9,8 @@ export type Settings = NoteFilter & {
 	newPerDay: number;
 	/** When true, shuffle due and new cards together at session start. */
 	randomOrder: boolean;
+	/** When true (the default), the FSRS weights are re-fitted on their own now and then. */
+	autoOptimize: boolean;
 	marker: string;
 	/** Multi-line cards: whole-line separator and stop strings, plus aliases (e.g. `%% flash card %%`). */
 	separator: string;
@@ -36,11 +38,14 @@ export type PluginData = {
 	expandedDecks: string[];
 	/** Optimized FSRS weights (own key, separate from settings and states). Defaults when empty. */
 	fsrs: FsrsSaved;
+	/** Epoch ms of the last log trim (review-log.jsonl and error-log.jsonl); 0 = never. */
+	logsTrimmedAt: number;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
 	newPerDay: 20,
 	randomOrder: false,
+	autoOptimize: true,
 	marker: DEFAULT_MARKER,
 	separator: DEFAULT_SEPARATOR,
 	stop: DEFAULT_STOP,
@@ -121,6 +126,7 @@ export function parseData(raw: unknown): PluginData {
 		settings: {
 			newPerDay: newPerDay !== null && newPerDay >= 0 ? Math.floor(newPerDay) : DEFAULT_SETTINGS.newPerDay,
 			randomOrder: settings.randomOrder === true,
+			autoOptimize: settings.autoOptimize !== false,
 			marker: typeof settings.marker === "string" && isValidMarker(settings.marker) ? settings.marker : DEFAULT_MARKER,
 			separator: lineSetting(settings.separator, DEFAULT_SEPARATOR),
 			stop: lineSetting(settings.stop, DEFAULT_STOP),
@@ -137,5 +143,6 @@ export function parseData(raw: unknown): PluginData {
 		},
 		expandedDecks: parseExpandedDecks(data.expandedDecks),
 		fsrs: parseFsrsSaved(data.fsrs),
+		logsTrimmedAt: Math.max(0, num(data.logsTrimmedAt) ?? 0),
 	};
 }

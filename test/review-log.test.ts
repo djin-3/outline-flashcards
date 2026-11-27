@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type LogEntry, logLine, parseReviewLog, trainingCsv } from "../src/review-log";
+import { type LogEntry, countEntries, logLine, parseReviewLog, trainingCsv } from "../src/review-log";
 
 const e = (k: string, t: number, r: 1 | 2 | 3 | 4, s: 0 | 1 | 2 | 3): LogEntry => ({ k: k as LogEntry["k"], t, r, s });
 
@@ -68,5 +68,13 @@ describe("trainingCsv", () => {
 
 	it("gives an empty log only the header", () => {
 		expect(trainingCsv([])).toEqual({ csv: "card_id,review_time,review_rating,review_duration,review_state\n", logEntries: 0, cards: 0, droppedCards: 0 });
+	});
+});
+
+describe("countEntries", () => {
+	it("counts lines that are not blank, without parsing them", () => {
+		expect(countEntries("")).toBe(0);
+		expect(countEntries("a\nb\n")).toBe(2);
+		expect(countEntries("a\n\n  \nb")).toBe(2);
 	});
 });
