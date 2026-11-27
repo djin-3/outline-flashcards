@@ -14,7 +14,7 @@ import {
 	getAllTags,
 } from "obsidian";
 import { CardIndex } from "./card-index";
-import { DEFAULT_SETTINGS, PluginData, isValidMarker, parseData, parseLineList, syntaxOf } from "./data";
+import { DEFAULT_SETTINGS, PluginData, isValidMarker, parseData, syntaxOf } from "./data";
 import { hasWantedTag, isExcluded, parseFolderList, parseTagList } from "./filter";
 import { type AppendResult, type BlockId, type Card, appendBlockId, blockIdsIn, isBlockId } from "./parser";
 import { migrateLegacy, moveLegacyKeys, stateOf, unusedKeys, withReview } from "./records";
@@ -431,7 +431,7 @@ export default class OutlineFlashcards extends Plugin {
 	 */
 	private async logError(e: { where: string; why: string; card: Card; content: string | null; error: unknown }) {
 		const syntax = syntaxOf(this.data.settings);
-		const markers = [syntax.marker, ...syntax.separators, ...syntax.stops];
+		const markers = [syntax.marker, syntax.separator, syntax.stop];
 		const markerLines =
 			e.content === null
 				? null
@@ -451,8 +451,8 @@ export default class OutlineFlashcards extends Plugin {
 			indent: e.card.indent,
 			line: e.card.line,
 			marker: syntax.marker,
-			separators: syntax.separators,
-			stops: syntax.stops,
+			separator: syntax.separator,
+			stop: syntax.stop,
 			error: e.error === null ? null : String(e.error instanceof Error ? (e.error.stack ?? e.error.message) : e.error),
 			markerLines,
 		};
@@ -834,17 +834,6 @@ class SettingsTab extends PluginSettingTab {
 					}
 				}),
 			);
-		new Setting(containerEl)
-			.setName("除外記号")
-			.setDesc(`答えの子項目の先頭につけると、その行とその下は答えに入らない。その行自体がカードなら、親の答えから外れるだけでカードとしては残る。空にすると無効。既定 ${DEFAULT_SETTINGS.exclude}。`)
-			.addText((text) =>
-				text.setValue(settings.exclude).onChange((value) => {
-					const v = value.trim();
-					if (v === settings.exclude) return;
-					void update(() => (settings.exclude = v));
-					reloadMarker();
-				}),
-			);
 		const lineSetting = (name: string, desc: string, get: () => string, set: (v: string) => void) =>
 			new Setting(containerEl)
 				.setName(name)
@@ -857,43 +846,6 @@ class SettingsTab extends PluginSettingTab {
 						reloadMarker();
 					}),
 				);
-		const aliasSetting = (name: string, desc: string, get: () => string[], set: (v: string[]) => void) =>
-			new Setting(containerEl)
-				.setName(name)
-				.setDesc(desc)
-				.addTextArea((text) =>
-					text
-						.setPlaceholder("%% flash card %%\n<!-- card -->")
-						.setValue(get().join("\n"))
-						.onChange((value) => {
-							void update(() => set(parseLineList(value)));
-							reloadMarker();
-						}),
-				);
-		lineSetting(
-			"複数行カードの区切り",
-			`この文字だけの行より上が問題、下が答え。行末の ^ID は付いていてよい。既定 ${DEFAULT_SETTINGS.separator}。`,
-			() => settings.separator,
-			(v) => (settings.separator = v),
-		);
-		lineSetting(
-			"複数行カードの終わり",
-			`この文字だけの行で答えが終わり、次の問題がその下から始まる。既定 ${DEFAULT_SETTINGS.stop}。`,
-			() => settings.stop,
-			(v) => (settings.stop = v),
-		);
-		aliasSetting(
-			"区切りの別名",
-			"1行に1つ。この文字だけの行も区切りになる。%% flash card %% や <!-- card --> のようなコメントを書けば、ノートの見た目に出ない。中身ではなく、書いた文字と行全体が同じかで判断する。",
-			() => settings.separatorAliases,
-			(v) => (settings.separatorAliases = v),
-		);
-		aliasSetting(
-			"終わりの別名",
-			"1行に1つ。この文字だけの行も終わりになる。",
-			() => settings.stopAliases,
-			(v) => (settings.stopAliases = v),
-		);
 		new Setting(containerEl)
 			.setName("1日の新規カード上限")
 			.setDesc(`1日に初めて出すカードの枚数。既定 ${DEFAULT_SETTINGS.newPerDay}。`)
@@ -928,12 +880,35 @@ class SettingsTab extends PluginSettingTab {
 					.onChange((value) => void update(() => (settings.excludedFolders = parseFolderList(value)))),
 			);
 
+		new Setting(containerEl).setName("詳しい設定").setHeading();
+		lineSetting(
+			"複数行カードの区切り",
+			`この文字だけの行より上が問題、下が答え。行末の ^ID は付いていてよい。既定 ${DEFAULT_SETTINGS.separator}。`,
+			() => settings.separator,
+			(v) => (settings.separator = v),
+		);
+		lineSetting(
+			"複数行カードの終わり",
+			`この文字だけの行で答えが終わり、次の問題がその下から始まる。既定 ${DEFAULT_SETTINGS.stop}。`,
+			() => settings.stop,
+			(v) => (settings.stop = v),
+		);
+		new Setting(containerEl)
+			.setName("除外記号")
+			.setDesc(`答えの子項目の先頭につけると、その行とその下は答えに入らない。その行自体がカードなら、親の答えから外れるだけでカードとしては残る。空にすると無効。既定 ${DEFAULT_SETTINGS.exclude}。`)
+			.addText((text) =>
+				text.setValue(settings.exclude).onChange((value) => {
+					const v = value.trim();
+					if (v === settings.exclude) return;
+					void update(() => (settings.exclude = v));
+					reloadMarker();
+				}),
+			);
 		const fsrs = this.plugin.data.fsrs;
 		const day = (ms: number) => dayKey(ms);
-		new Setting(containerEl).setName("FSRS の係数").setHeading();
-		new Setting(containerEl).setName("今使っている係数").setDesc(describeParams(fsrs.current, day));
+		new Setting(containerEl).setName("FSRS：今使っている係数").setDesc(describeParams(fsrs.current, day));
 		new Setting(containerEl)
-			.setName("自動で最適化")
+			.setName("FSRS：自動で最適化")
 			.setDesc("復習が 100 件たまったあと、復習を終えてしばらくすると、自分用の係数を自動で確認する。その後は、記録が倍になるか 1 か月たつたびに確認する。新しい係数が、まだ学習に使っていない最近の復習を、既定の係数と今の係数のどちらよりもよく言い当てたときだけ採用する。すでに付いたカードの期限は変えず、次の評価から使う。外部には送らない。")
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.data.settings.autoOptimize).onChange(async (value) => {
@@ -942,9 +917,9 @@ class SettingsTab extends PluginSettingTab {
 					this.display();
 				}),
 			);
-		new Setting(containerEl).setName("最後の確認").setDesc(describeAuto(fsrs.auto, this.plugin.data.settings.autoOptimize, day));
+		new Setting(containerEl).setName("FSRS：最後の確認").setDesc(describeAuto(fsrs.auto, this.plugin.data.settings.autoOptimize, day));
 		new Setting(containerEl)
-			.setName("既定に戻す")
+			.setName("FSRS：既定の係数に戻す")
 			.setDesc("最適化した係数をやめて、既定の係数に戻す。「前の係数に戻す」で元に戻せる。戻したあと、記録が倍になるか 1 か月たつまで、自動の確認は待つ。")
 			.addButton((button) =>
 				button
@@ -954,7 +929,7 @@ class SettingsTab extends PluginSettingTab {
 			);
 		if (fsrs.previous !== null) {
 			new Setting(containerEl)
-				.setName("前の係数に戻す")
+				.setName("FSRS：前の係数に戻す")
 				.setDesc(`ひとつ前の係数（${describeParams(fsrs.previous, day).replace("を使っています。", "")}）と入れ替える。もう一度押すと元に戻る。`)
 				.addButton((button) => button.setButtonText("入れ替える").onClick(() => void this.plugin.swapFsrs().then(() => this.display())));
 		}

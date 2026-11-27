@@ -30,18 +30,17 @@ export type Card = {
 };
 
 /**
- * What marks a card. `separators` and `stops` are whole-line strings: a line
- * whose trimmed text (minus a trailing ` ^id`) equals one of them. The first
- * of each is the main one from settings; the rest are aliases such as
- * `%% flash card %%`, matched as typed, never by reading the comment.
+ * What marks a card. `separator` and `stop` are whole-line strings: a line
+ * whose trimmed text (minus a trailing ` ^id`) equals one of them. When both
+ * are the same string, the line is a separator.
  */
-export type Syntax = { marker: string; separators: readonly string[]; stops: readonly string[]; exclude: string };
+export type Syntax = { marker: string; separator: string; stop: string; exclude: string };
 
 export const DEFAULT_MARKER = ";;";
 export const DEFAULT_SEPARATOR = ";;;";
 export const DEFAULT_STOP = "__";
 export const DEFAULT_EXCLUDE = ":";
-export const DEFAULT_SYNTAX: Syntax = { marker: DEFAULT_MARKER, separators: [DEFAULT_SEPARATOR], stops: [DEFAULT_STOP], exclude: DEFAULT_EXCLUDE };
+export const DEFAULT_SYNTAX: Syntax = { marker: DEFAULT_MARKER, separator: DEFAULT_SEPARATOR, stop: DEFAULT_STOP, exclude: DEFAULT_EXCLUDE };
 
 /** Where a line sits: frontmatter, starting inside an open `%%` comment, or ordinary text. */
 type Zone = "front" | "comment" | "body";
@@ -368,8 +367,8 @@ function markOf(line: Line, syntax: Syntax): Mark | null {
 	const { text, blockId } = takeBlockId(line.source.trim());
 	const t = text.trim();
 	if (t === "") return null;
-	if (syntax.separators.includes(t)) return { kind: "separator", blockId };
-	if (syntax.stops.includes(t)) return { kind: "stop" };
+	if (t === syntax.separator) return { kind: "separator", blockId };
+	if (t === syntax.stop) return { kind: "stop" };
 	return null;
 }
 
@@ -460,7 +459,7 @@ export function parseCards(path: string, source: string, syntax: Syntax = DEFAUL
 
 /** Whether a note could hold a card at all (cheap check before parsing). */
 export function mayHaveCards(source: string, syntax: Syntax): boolean {
-	return [syntax.marker, ...syntax.separators].some((m) => source.includes(m));
+	return source.includes(syntax.marker) || source.includes(syntax.separator);
 }
 
 export type AppendResult =

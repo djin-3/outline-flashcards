@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseData } from "../src/data";
+import { parseData, syntaxOf } from "../src/data";
 import { parseCards } from "../src/parser";
 import { logEntry, logLine } from "../src/review-log";
 import { type ReviewState, GRADES, buildQueue, fromSm2, isShortTerm, previewLabel, review, sessionCards, shuffle } from "../src/schedule";
@@ -190,14 +190,12 @@ describe("parseData", () => {
 			marker: ";;",
 			separator: ";;;",
 			stop: "__",
-			separatorAliases: [],
-			stopAliases: [],
 			exclude: ":",
 			tags: [],
 			excludedFolders: [],
 		});
-		const multi = parseData({ settings: { separator: " ---card--- ", stop: "", separatorAliases: ["%% flash card %%", " ", "%% flash card %%", 3] } });
-		expect(multi.settings).toMatchObject({ separator: "---card---", stop: "__", separatorAliases: ["%% flash card %%"] });
+		const multi = parseData({ settings: { separator: " ---card--- ", stop: "" } });
+		expect(multi.settings).toMatchObject({ separator: "---card---", stop: "__" });
 		const d = parseData({ settings: { marker: "::", tags: ["#Cards"], excludedFolders: ["/Archive/"] } });
 		expect(d.settings).toMatchObject({ marker: "::", tags: ["cards"], excludedFolders: ["Archive"] });
 		expect(parseData({ settings: { marker: "a b" } }).settings.marker).toBe(";;");
@@ -259,5 +257,22 @@ describe("review log line", () => {
 		const line = logLine(logEntry({ key: key as never, at: 1, grade: "again", before: 0 }));
 		expect(line.trimEnd().includes("\n")).toBe(false);
 		expect(JSON.parse(line).k).toBe(key);
+	});
+});
+
+describe("the removed alias settings (0.13.1)", () => {
+	it("ignores aliases left in an old data.json, and the next save no longer has them", () => {
+		const old = parseData({ settings: { separator: ";;;", separatorAliases: ["%% flash card %%"], stopAliases: ["%% end %%"], newPerDay: 9 } });
+		expect(old.settings.newPerDay).toBe(9);
+		const saved = JSON.stringify(old);
+		expect(saved).not.toContain("Aliases");
+		expect(saved).not.toContain("flash card");
+		expect(saved).not.toContain("%% end %%");
+	});
+
+	it("reads an old alias line as an ordinary line, not a separator", () => {
+		const old = parseData({ settings: { separatorAliases: ["%% flash card %%"] } });
+		const cards = parseCards("n.md", "Q\n%% flash card %%\nA", syntaxOf(old.settings));
+		expect(cards.filter((c) => c.kind === "multi")).toEqual([]);
 	});
 });

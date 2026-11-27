@@ -15,8 +15,6 @@ export type Settings = NoteFilter & {
 	/** Multi-line cards: whole-line separator and stop strings, plus aliases (e.g. `%% flash card %%`). */
 	separator: string;
 	stop: string;
-	separatorAliases: string[];
-	stopAliases: string[];
 	/** Prefix that hides a child item (and its descendants) from a parent's answer. Empty disables. */
 	exclude: string;
 };
@@ -49,23 +47,14 @@ export const DEFAULT_SETTINGS: Settings = {
 	marker: DEFAULT_MARKER,
 	separator: DEFAULT_SEPARATOR,
 	stop: DEFAULT_STOP,
-	separatorAliases: [],
-	stopAliases: [],
 	exclude: DEFAULT_EXCLUDE,
 	tags: [],
 	excludedFolders: [],
 };
 
-/** A whole-line string: non-empty once trimmed. Spaces inside are fine (`%% flash card %%`). */
-export function parseLineList(text: string): string[] {
-	return [...new Set(text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== ""))];
-}
-
 /** The parser's view of the settings. A string set as both separator and stop counts as separator only. */
 export function syntaxOf(settings: Settings): Syntax {
-	const separators = [...new Set([settings.separator, ...settings.separatorAliases])];
-	const stops = [...new Set([settings.stop, ...settings.stopAliases])].filter((s) => !separators.includes(s));
-	return { marker: settings.marker, separators, stops, exclude: settings.exclude };
+	return { marker: settings.marker, separator: settings.separator, stop: settings.stop, exclude: settings.exclude };
 }
 
 /** A marker is any non-empty text without whitespace. */
@@ -130,8 +119,6 @@ export function parseData(raw: unknown): PluginData {
 			marker: typeof settings.marker === "string" && isValidMarker(settings.marker) ? settings.marker : DEFAULT_MARKER,
 			separator: lineSetting(settings.separator, DEFAULT_SEPARATOR),
 			stop: lineSetting(settings.stop, DEFAULT_STOP),
-			separatorAliases: parseLineList(strings(settings.separatorAliases).join("\n")),
-			stopAliases: parseLineList(strings(settings.stopAliases).join("\n")),
 			exclude: typeof settings.exclude === "string" ? settings.exclude.trim() : DEFAULT_EXCLUDE,
 			tags: parseTagList(strings(settings.tags).join(",")),
 			excludedFolders: parseFolderList(strings(settings.excludedFolders).join("\n")),
