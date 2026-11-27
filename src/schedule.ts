@@ -35,6 +35,23 @@ const DAY = 86_400_000;
 /** Default FSRS-6 weights, 90% retention, learning steps 1m/10m, relearning 10m, no fuzz. */
 const scheduler = fsrs(generatorParameters());
 
+/** ts-fsrs's default FSRS-6 weights (21 numbers). */
+export const DEFAULT_WEIGHTS: readonly number[] = Object.freeze([...generatorParameters().w]);
+
+/** Weights are optional: undefined means the defaults. One scheduler is kept for the last array given. */
+let custom: { weights: readonly number[]; scheduler: typeof scheduler } | null = null;
+
+function schedulerFor(weights: readonly number[] | undefined): typeof scheduler {
+	if (weights === undefined) return scheduler;
+	if (custom?.weights !== weights) custom = { weights, scheduler: fsrs(generatorParameters({ w: [...weights] })) };
+	return custom.scheduler;
+}
+
+/** True when `weights` are the defaults (up to the float32 rounding the optimizer returns). */
+export function isDefaultWeights(weights: readonly number[]): boolean {
+	return weights.length === DEFAULT_WEIGHTS.length && weights.every((w, i) => Math.abs(w - (DEFAULT_WEIGHTS[i] ?? NaN)) < 1e-3);
+}
+
 function startOfLocalDay(now: number): number {
 	const d = new Date(now);
 	d.setHours(0, 0, 0, 0);
@@ -90,10 +107,10 @@ function fromFsrs(c: FsrsCard, now: number): ReviewState {
 	};
 }
 
-/** The state after rating a card (`prev` undefined = never reviewed). */
-export function review(prev: ReviewState | undefined, grade: Grade, now: number): ReviewState {
+/** The state after rating a card (`prev` undefined = never reviewed). Other cards are never touched. */
+export function review(prev: ReviewState | undefined, grade: Grade, now: number, weights?: readonly number[]): ReviewState {
 	const card = prev ? toFsrs(prev, now) : createEmptyCard(new Date(now));
-	return fromFsrs(scheduler.next(card, new Date(now), RATING[grade]).card, now);
+	return fromFsrs(schedulerFor(weights).next(card, new Date(now), RATING[grade]).card, now);
 }
 
 /** Still in (re)learning steps: shown again in the same session. */
@@ -102,8 +119,8 @@ export function isShortTerm(s: ReviewState): boolean {
 }
 
 /** Short label for a grade button, e.g. "1分", "10分", "3日", "2か月". */
-export function previewLabel(prev: ReviewState | undefined, grade: Grade, now: number): string {
-	const next = review(prev, grade, now);
+export function previewLabel(prev: ReviewState | undefined, grade: Grade, now: number, weights?: readonly number[]): string {
+	const next = review(prev, grade, now, weights);
 	if (isShortTerm(next)) {
 		const minutes = Math.max(1, Math.round((next.due - now) / MINUTE));
 		return minutes < 60 ? `${minutes}分` : `${Math.round(minutes / 60)}時間`;

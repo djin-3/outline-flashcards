@@ -1,5 +1,6 @@
 // Plugin data shape and its parse from data.json (the only boundary for saved state).
 import { parseFolderList, parseTagList, type NoteFilter } from "./filter";
+import { type FsrsSaved, parseFsrsSaved } from "./fsrs-params";
 import { DEFAULT_EXCLUDE, DEFAULT_MARKER, DEFAULT_SEPARATOR, DEFAULT_STOP, type Syntax } from "./parser";
 import { type States, isRecordKey } from "./records";
 import { type ReviewState, fromSm2, parseFsrsState } from "./schedule";
@@ -33,6 +34,8 @@ export type PluginData = {
 	newToday: { day: string; count: number };
 	/** Deck picker: lowercase tag paths that are expanded. Closed when absent. */
 	expandedDecks: string[];
+	/** Optimized FSRS weights (own key, separate from settings and states). Defaults when empty. */
+	fsrs: FsrsSaved;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -133,5 +136,6 @@ export function parseData(raw: unknown): PluginData {
 			count: num(newToday.count) ?? 0,
 		},
 		expandedDecks: parseExpandedDecks(data.expandedDecks),
+		fsrs: parseFsrsSaved(data.fsrs),
 	};
 }

@@ -1,6 +1,6 @@
 {
 	"name": "outline-flashcards",
-	"version": "0.11.1",
+	"version": "0.12.0",
 	"description": "Obsidian plugin: outline (bullet list) flashcards with spaced repetition",
 	"author": "Djin-3",
 	"main": "main.js",
@@ -21,6 +21,13 @@
 		"vitest": "^3.2.4"
 	},
 	"dependencies": {
+		"@emnapi/core": "2.0.0-beta.3",
+		"@emnapi/runtime": "2.0.0-beta.3",
+		"@napi-rs/wasm-runtime": "1.2.7",
+		"@open-spaced-repetition/binding-wasm32-wasip1": "0.6.3",
 		"ts-fsrs": "5.4.2"
+	},
+	"overrides": {
+		"@napi-rs/wasm-runtime": "1.2.7"
 	}
 }

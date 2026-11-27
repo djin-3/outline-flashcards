@@ -200,7 +200,7 @@ export class ReviewModal extends Modal {
 			for (const grade of GRADES) {
 				const btn = row.createEl("button", { cls: `outline-flashcards-grade is-${grade}` });
 				btn.createDiv({ text: GRADE_LABELS[grade] });
-				btn.createDiv({ cls: "outline-flashcards-interval", text: previewLabel(prev, grade, now) });
+				btn.createDiv({ cls: "outline-flashcards-interval", text: previewLabel(prev, grade, now, this.plugin.data.fsrs.current?.weights) });
 				btn.addEventListener("click", () => void this.grade(grade));
 			}
 		}

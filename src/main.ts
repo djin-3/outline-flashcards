@@ -4,6 +4,7 @@ import {
 	Modal,
 	Notice,
 	Plugin,
+	Platform,
 	PluginSettingTab,
 	Setting,
 	TAbstractFile,
@@ -20,10 +21,13 @@ import { migrateLegacy, moveLegacyKeys, stateOf, unusedKeys, withReview } from "
 import { DeckModal } from "./deck-modal";
 import { type DeckRow, deckRows } from "./decks";
 import { flash, flashField } from "./flash";
+import { type FsrsParams, FSRS_MODEL, applyParams, describeParams, swapParams } from "./fsrs-params";
+import { OptimizeModal } from "./optimize-modal";
+import { OptimizerError, WASM_FILE, optimize } from "./optimizer";
 import { ReviewModal } from "./review-modal";
 import { type ReviewCheckpoint, type ReviewScope, type ReviewSession, keysOf, refreshQueue } from "./session";
 import { REVIEW_LOG_FILE, logEntry, logLine, withoutLastLine } from "./review-log";
-import { type Grade, buildQueue, dayKey, review, sessionCards } from "./schedule";
+import { DEFAULT_WEIGHTS, type Grade, buildQueue, dayKey, review, sessionCards } from "./schedule";
 import { scheduleIdle } from "./startup";
 
 /** Thrown inside vault.process to leave the note untouched. */
@@ -353,7 +357,7 @@ export default class OutlineFlashcards extends Plugin {
 			const count = this.data.newToday.day === today ? this.data.newToday.count : 0;
 			this.data.newToday = { day: today, count: count + 1 };
 		}
-		this.data.states = withReview(this.data.states, rated, rated.blockId, review(prev, grade, now));
+		this.data.states = withReview(this.data.states, rated, rated.blockId, review(prev, grade, now, this.data.fsrs.current?.weights));
 		await this.save();
 		const line = logLine(logEntry({ key: rated.key, at: now, grade, before: prev?.state ?? 0 }));
 		await this.appendLog(line);
@@ -430,6 +434,11 @@ export default class OutlineFlashcards extends Plugin {
 			error: e.error === null ? null : String(e.error instanceof Error ? (e.error.stack ?? e.error.message) : e.error),
 			markerLines,
 		};
+		await this.appendErrorLine(entry);
+	}
+
+	/** Appends one JSON line to error-log.jsonl. Never throws. */
+	private async appendErrorLine(entry: object) {
 		const path = normalizePath(`${this.pluginDir()}/${ERROR_LOG_FILE}`);
 		const { adapter } = this.app.vault;
 		try {
@@ -439,6 +448,97 @@ export default class OutlineFlashcards extends Plugin {
 		} catch (error) {
 			console.error(`Outline Flashcards: failed to append to ${path}`, error);
 		}
+	}
+
+	private optimizing = false;
+
+	/**
+	 * 係数を最適化: reads review-log.jsonl, trains FSRS-6 weights, and shows the
+	 * result. Nothing is saved until the user confirms. Pressed by hand only.
+	 */
+	async optimizeFsrs(onChanged: () => void) {
+		if (this.optimizing) {
+			new Notice("Outline Flashcards: 最適化はすでに計算中です");
+			return;
+		}
+		this.optimizing = true;
+		const current = this.data.fsrs.current?.weights;
+		const modal = new OptimizeModal(this.app, current ?? DEFAULT_WEIGHTS, (next) => {
+			void this.applyFsrs({ ...next, at: Date.now() }).then(onChanged);
+		});
+		modal.open();
+		modal.showWorking();
+		try {
+			const { adapter } = this.app.vault;
+			const logPath = normalizePath(`${this.pluginDir()}/${REVIEW_LOG_FILE}`);
+			let logText = "";
+			try {
+				if (await adapter.exists(logPath)) logText = await adapter.read(logPath);
+			} catch (error) {
+				throw new OptimizerError("log", error);
+			}
+			// Let the "計算中" text paint before the calculation holds the thread.
+			await new Promise<void>((resolve) => window.setTimeout(resolve, 50));
+			const wasmPath = normalizePath(`${this.pluginDir()}/${WASM_FILE}`);
+			const result = await optimize({
+				logText,
+				readWasm: () => adapter.readBinary(wasmPath),
+				timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+				offsetMinutes: -new Date().getTimezoneOffset(),
+			});
+			modal.showResult(result);
+		} catch (error) {
+			const stage = error instanceof OptimizerError ? error.stage : "other";
+			const reason = error instanceof OptimizerError ? error.reason : error instanceof Error ? error.message : String(error);
+			console.error(`Outline Flashcards: FSRS optimizer failed at "${stage}"`, error);
+			new Notice(`Outline Flashcards: 係数の最適化に失敗しました（${stage}）。詳しくは error-log.jsonl か、コンソールの赤い行を見てください`);
+			await this.appendErrorLine(this.optimizerErrorEntry(stage, error));
+			modal.showFailure(stage, reason);
+		} finally {
+			this.optimizing = false;
+		}
+	}
+
+	/** What a remote reader needs to trace the failure: stage, stacks (with cause), and the host. */
+	private optimizerErrorEntry(stage: string, error: unknown) {
+		const stackOf = (e: unknown): string => (e instanceof Error ? (e.stack ?? e.message) : String(e));
+		return {
+			t: new Date().toISOString(),
+			v: this.manifest.version,
+			where: "optimizer",
+			stage,
+			error: stackOf(error),
+			cause: error instanceof OptimizerError ? stackOf(error.cause) : null,
+			host: {
+				mobile: Platform.isMobile,
+				ios: Platform.isIosApp,
+				android: Platform.isAndroidApp,
+				userAgent: navigator.userAgent,
+				webAssembly: typeof WebAssembly,
+				wasmPath: `${this.pluginDir()}/${WASM_FILE}`,
+			},
+		};
+	}
+
+	/** Uses `next` from the next rating on. Existing card records are not touched. */
+	async applyFsrs(next: Omit<FsrsParams, "model"> & { model?: typeof FSRS_MODEL }) {
+		this.data.fsrs = applyParams(this.data.fsrs, { model: FSRS_MODEL, weights: next.weights, at: next.at, items: next.items });
+		await this.save();
+		new Notice("Outline Flashcards: 新しい係数を保存しました。次の評価から使います");
+	}
+
+	/** Back to the default weights. The weights in use stay in the undo slot. */
+	async resetFsrs() {
+		this.data.fsrs = applyParams(this.data.fsrs, null);
+		await this.save();
+		new Notice("Outline Flashcards: 既定の係数に戻しました。「前の係数に戻す」で元に戻せます");
+	}
+
+	/** Swaps the weights in use with the previous ones (twice = back where it was). */
+	async swapFsrs() {
+		this.data.fsrs = swapParams(this.data.fsrs);
+		await this.save();
+		new Notice("Outline Flashcards: 前の係数に入れ替えました");
 	}
 
 	private pluginDir() {
@@ -708,5 +808,30 @@ class SettingsTab extends PluginSettingTab {
 					.setValue(settings.excludedFolders.join("\n"))
 					.onChange((value) => void update(() => (settings.excludedFolders = parseFolderList(value)))),
 			);
+
+		const fsrs = this.plugin.data.fsrs;
+		new Setting(containerEl).setName("FSRS の係数").setHeading();
+		new Setting(containerEl)
+			.setName("今使っている係数")
+			.setDesc(describeParams(fsrs.current, (ms) => dayKey(ms)));
+		new Setting(containerEl)
+			.setName("係数を最適化")
+			.setDesc("復習ログ（review-log.jsonl）から、自分用の係数を計算する。押したときだけ動き、外部には送らない。確認してから保存する。すでに付いたカードの期限は変えず、次の評価から使う。")
+			.addButton((button) => button.setButtonText("最適化").onClick(() => void this.plugin.optimizeFsrs(() => this.display())));
+		new Setting(containerEl)
+			.setName("既定に戻す")
+			.setDesc("最適化した係数をやめて、既定の係数に戻す。「前の係数に戻す」で元に戻せる。")
+			.addButton((button) =>
+				button
+					.setButtonText("既定に戻す")
+					.setDisabled(fsrs.current === null)
+					.onClick(() => void this.plugin.resetFsrs().then(() => this.display())),
+			);
+		if (fsrs.previous !== null) {
+			new Setting(containerEl)
+				.setName("前の係数に戻す")
+				.setDesc(`ひとつ前の係数（${describeParams(fsrs.previous, (ms) => dayKey(ms)).replace("を使っています。", "")}）と入れ替える。もう一度押すと元に戻る。`)
+				.addButton((button) => button.setButtonText("入れ替える").onClick(() => void this.plugin.swapFsrs().then(() => this.display())));
+		}
 	}
 }
