@@ -1,10 +1,10 @@
-// Pure deck list for 全ノートを復習: 全タグ plus one row per tag (and every
+// Pure deck list for 全ノートを復習: すべて plus one row per tag (and every
 // parent of a nested tag) that has cards. No Obsidian imports.
 import { tagMatches } from "./filter";
 import type { Card } from "./parser";
 
 export type DeckRow = {
-	/** Lowercase tag without #, matched like the tag filter; null = 全タグ. */
+	/** Lowercase tag without #, matched like the tag filter; null = すべて. */
 	tag: string | null;
 	/** Display parts: "資料/" and "語学" for 資料/語学. */
 	parent: string;
@@ -47,7 +47,7 @@ export function deckRows(notes: readonly Note[], targets: readonly string[]): De
 			}
 		}
 	}
-	const rows: DeckRow[] = [{ tag: null, parent: "", name: "全タグ", depth: 0, cards: notes.flatMap((n) => n.cards) }];
+	const rows: DeckRow[] = [{ tag: null, parent: "", name: "すべて", depth: 0, cards: notes.flatMap((n) => n.cards) }];
 	for (const key of [...shown.keys()].sort(byPath)) {
 		const display = shown.get(key) ?? key;
 		const cut = display.lastIndexOf("/") + 1;
@@ -69,7 +69,7 @@ export function parentTags(rows: readonly DeckRow[]): string[] {
 }
 
 /**
- * Rows shown given which parents are expanded. 全タグ and top-level tags are
+ * Rows shown given which parents are expanded. すべて and top-level tags are
  * always shown. A nested tag is shown only when every ancestor that has a row
  * is in `expanded`. Missing ancestors (e.g. a target filter starts mid-path)
  * are skipped. Default `expanded` is empty: the tree starts collapsed.

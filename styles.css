@@ -320,30 +320,33 @@ button.outline-flashcards-deck-tool:hover { background: var(--background-modifie
 .is-phone button.outline-flashcards-deck-tool,
 .outline-flashcards-phone button.outline-flashcards-deck-tool { min-height: 40px; }
 
-.outline-flashcards-deck-all {
+button.outline-flashcards-deck-all {
 	display: flex;
 	align-items: center;
 	gap: 0.75em;
+	width: 100%;
+	height: auto;
+	min-height: 44px;
 	padding: 0.85em 1em;
-	margin-bottom: 0.85em;
+	margin: 0 0 0.45em;
 	border-radius: var(--radius-m, 8px);
 	background: var(--background-secondary);
 	border: 1px solid var(--background-modifier-border);
+	box-shadow: none;
+	color: var(--text-normal);
+	font: inherit;
+	text-align: left;
+	white-space: normal;
+	cursor: pointer;
 	flex-shrink: 0;
 }
-.outline-flashcards-deck-all.is-empty { opacity: 0.75; }
+button.outline-flashcards-deck-all:hover { background: var(--background-modifier-hover); }
+button.outline-flashcards-deck-all.is-empty { opacity: 0.75; }
 .outline-flashcards-deck-all-text { flex: 1; min-width: 0; }
 .outline-flashcards-deck-all-name { font-weight: var(--font-bold, 700); font-size: 1.05em; }
 .outline-flashcards-deck-all-hint { margin-top: 0.15em; color: var(--text-muted); font-size: var(--font-ui-smaller, 12px); }
-button.outline-flashcards-deck-start {
-	flex-shrink: 0;
-	height: auto;
-	min-height: 36px;
-	padding: 0.35em 0.95em;
-	margin: 0;
-}
-.is-phone button.outline-flashcards-deck-start,
-.outline-flashcards-phone button.outline-flashcards-deck-start { min-height: 40px; }
+.is-phone button.outline-flashcards-deck-all,
+.outline-flashcards-phone button.outline-flashcards-deck-all { min-height: 48px; }
 
 .outline-flashcards-deck-list {
 	display: flex;
@@ -412,7 +415,7 @@ button.outline-flashcards-deck-pick {
 button.outline-flashcards-deck-pick:hover { background: transparent; }
 button.outline-flashcards-deck-pick:focus-visible,
 button.outline-flashcards-deck-toggle:focus-visible,
-button.outline-flashcards-deck-start:focus-visible,
+button.outline-flashcards-deck-all:focus-visible,
 button.outline-flashcards-deck-tool:focus-visible {
 	outline: 2px solid var(--interactive-accent);
 	outline-offset: 1px;

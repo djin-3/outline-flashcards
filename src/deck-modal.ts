@@ -1,4 +1,4 @@
-// 全ノートを復習 first step: choose 全タグ or one tag. Tapping a row starts it.
+// 全ノートを復習 first step: choose すべて or one tag. Tapping a row starts it.
 // Nested tags start collapsed; the chevron opens them without starting a review.
 import { App, Modal, Platform, setIcon } from "obsidian";
 import { type DeckRow, parentTags, visibleDeckRows } from "./decks";
@@ -43,10 +43,13 @@ export class DeckModal extends Modal {
 		const all = this.rows.map((r) => r.row);
 		const parents = parentTags(all);
 
+		const allChoice = this.rows.find((r) => r.row.tag === null);
+		if (allChoice) this.renderAll(allChoice);
+
 		if (parents.length > 0) {
 			const bar = this.contentEl.createDiv({ cls: "outline-flashcards-deck-toolbar" });
-			const openAll = bar.createEl("button", { text: "すべて開く", cls: "outline-flashcards-deck-tool" });
-			const closeAll = bar.createEl("button", { text: "すべて閉じる", cls: "outline-flashcards-deck-tool" });
+			const openAll = bar.createEl("button", { text: "すべて開く", cls: "outline-flashcards-deck-tool", attr: { type: "button" } });
+			const closeAll = bar.createEl("button", { text: "すべて閉じる", cls: "outline-flashcards-deck-tool", attr: { type: "button" } });
 			openAll.addEventListener("click", () => {
 				this.expanded = new Set(parents);
 				this.persist();
@@ -58,9 +61,6 @@ export class DeckModal extends Modal {
 				this.render();
 			});
 		}
-
-		const allChoice = this.rows.find((r) => r.row.tag === null);
-		if (allChoice) this.renderAll(allChoice);
 
 		const list = this.contentEl.createDiv({ cls: "outline-flashcards-deck-list" });
 		this.listEl = list;
@@ -74,14 +74,18 @@ export class DeckModal extends Modal {
 	}
 
 	private renderAll(choice: DeckChoice) {
-		const card = this.contentEl.createDiv({ cls: "outline-flashcards-deck-all" });
+		// The whole row is a button: click, tap, and Enter/Space all start the
+		// review. No pointerdown preventDefault, so a tap is not swallowed.
+		const card = this.contentEl.createEl("button", {
+			cls: "outline-flashcards-deck-all",
+			attr: { type: "button" },
+		});
 		if (choice.due === 0) card.addClass("is-empty");
 		const text = card.createDiv({ cls: "outline-flashcards-deck-all-text" });
-		text.createDiv({ cls: "outline-flashcards-deck-all-name", text: "全タグ" });
+		text.createDiv({ cls: "outline-flashcards-deck-all-name", text: choice.row.name });
 		text.createDiv({ cls: "outline-flashcards-deck-all-hint", text: "今日復習するカードすべて" });
 		this.addCount(card, choice.due, choice.row.cards.length);
-		const start = card.createEl("button", { text: "開始", cls: "mod-cta outline-flashcards-deck-start" });
-		start.addEventListener("click", () => this.pick(choice.row));
+		card.addEventListener("click", () => this.pick(choice.row));
 	}
 
 	private renderTag(list: HTMLElement, choice: DeckChoice, branch: boolean) {

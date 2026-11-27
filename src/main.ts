@@ -174,7 +174,7 @@ export default class OutlineFlashcards extends Plugin {
 		return Math.max(0, this.data.settings.newPerDay - used);
 	}
 
-	/** 全ノートを復習: pick 全タグ or one tag first. */
+	/** 全ノートを復習: pick すべて or one tag first. */
 	async chooseDeck() {
 		await this.index.ready();
 		const byPath = new Map<string, Card[]>();
@@ -692,7 +692,7 @@ class SettingsTab extends PluginSettingTab {
 			);
 		new Setting(containerEl)
 			.setName("対象タグ")
-			.setDesc("カンマ区切り。# はあってもなくてもよい。#flashcards は #flashcards/english にも一致。空なら全ノート。設定すると、全ノートを復習の選択画面にはこのタグとその下のタグだけが並び、「全タグ」もこのタグのノートだけになる。「このノートのカードを復習」には効かない。")
+			.setDesc("カンマ区切り。# はあってもなくてもよい。#flashcards は #flashcards/english にも一致。空なら全ノート。設定すると、全ノートを復習の選択画面にはこのタグとその下のタグだけが並び、「すべて」もこのタグのノートだけになる。「このノートのカードを復習」には効かない。")
 			.addText((text) =>
 				text
 					.setPlaceholder("flashcards, 英単語")

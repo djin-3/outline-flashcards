@@ -12,9 +12,9 @@ describe("deckRows", () => {
 	const view = (targets: string[]) =>
 		deckRows(notes, targets).map((r) => [r.tag, r.parent + r.name, r.depth, r.cards.length]);
 
-	it("lists 全タグ, then every tag and parent with cards, parents before children", () => {
+	it("lists すべて, then every tag and parent with cards, parents before children", () => {
 		expect(view([])).toEqual([
-			[null, "全タグ", 0, 6],
+			[null, "すべて", 0, 6],
 			["todo", "todo", 0, 1],
 			["数学", "数学", 0, 3],
 			["資料", "資料", 0, 3],
@@ -44,7 +44,7 @@ describe("visibleDeckRows", () => {
 	const rows = deckRows(notes, []);
 	const tags = (expanded: string[]) => visibleDeckRows(rows, new Set(expanded)).map((r) => r.tag);
 
-	it("starts collapsed: 全タグ and top-level tags only", () => {
+	it("starts collapsed: すべて and top-level tags only", () => {
 		expect(tags([])).toEqual([null, "todo", "数学", "資料"]);
 	});
 
