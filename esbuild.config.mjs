@@ -36,6 +36,8 @@ const context = await esbuild.context({
 		'@lezer/lr',
 		...builtinModules,
 	],
+	// The optimizer's wasm becomes a base64 string inside main.js (src/embedded-wasm.ts).
+	loader: { '.wasm': 'base64' },
 	format: 'cjs',
 	target: 'es2021',
 	logLevel: 'info',

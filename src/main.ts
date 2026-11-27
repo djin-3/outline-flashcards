@@ -24,7 +24,8 @@ import { flash, flashField } from "./flash";
 import { FIRST_MIN_ENTRIES, autoDue, describeJudgement, tooFewDetail } from "./auto-optimize";
 import { type AutoRecord, FSRS_MODEL, applyParams, describeAuto, describeParams, swapParams, withAuto } from "./fsrs-params";
 import { ERROR_LOG_FILE, trimDue, trimErrorLog, trimReviewLog } from "./log-trim";
-import { OptimizerError, WASM_FILE, autoOptimize } from "./optimizer";
+import { readEmbeddedWasm } from "./embedded-wasm";
+import { OptimizerError, autoOptimize } from "./optimizer";
 import { ReviewModal } from "./review-modal";
 import { type ReviewCheckpoint, type ReviewScope, type ReviewSession, keysOf, refreshQueue } from "./session";
 import { REVIEW_LOG_FILE, countEntries, logEntry, logLine, parseReviewLog, withoutLastLine } from "./review-log";
@@ -567,10 +568,9 @@ export default class OutlineFlashcards extends Plugin {
 			}
 			entries = countEntries(logText);
 			if (!autoDue({ enabled: this.data.settings.autoOptimize, now: Date.now(), entries, last: this.data.fsrs.auto })) return;
-			const wasmPath = normalizePath(`${this.pluginDir()}/${WASM_FILE}`);
 			const result = await autoOptimize({
 				logText,
-				readWasm: () => adapter.readBinary(wasmPath),
+				readWasm: readEmbeddedWasm,
 				timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 				offsetMinutes: -new Date().getTimezoneOffset(),
 				current: startedWith?.weights ?? null,
@@ -624,7 +624,6 @@ export default class OutlineFlashcards extends Plugin {
 				android: Platform.isAndroidApp,
 				userAgent: navigator.userAgent,
 				webAssembly: typeof WebAssembly,
-				wasmPath: `${this.pluginDir()}/${WASM_FILE}`,
 			},
 		};
 	}

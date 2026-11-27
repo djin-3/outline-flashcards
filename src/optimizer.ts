@@ -1,19 +1,17 @@
 // Automatic FSRS-6 weight training from review-log.jsonl. No Obsidian imports:
 // the wasm bytes come in through `readWasm`, so the plugin passes
-// vault.adapter.readBinary and tests pass fs.
+// readEmbeddedWasm (the copy inside main.js) and tests pass fs.
 //
 // The engine is the single-thread WASI build of the FSRS optimizer
-// (@open-spaced-repetition/binding-wasm32-wasip1, MIT). Its 1.4 MB wasm is NOT
-// in main.js: it is a separate file in the plugin folder, read and compiled
-// only when a check runs, and released again afterwards. The JS loader is
-// imported lazily too, so plugin startup does not touch it.
+// (@open-spaced-repetition/binding-wasm32-wasip1, MIT). Its 1.4 MB wasm is
+// embedded in main.js, but decoded, compiled and started only when a check
+// runs, and released again afterwards. The JS loader is imported lazily too,
+// so plugin startup does not touch either.
 import { type FoldScore, type Judgement, MAX_ENTRIES, MAX_ITEMS, foldRanges, judge } from "./auto-optimize";
 import { capReviewLog } from "./log-trim";
 import { FSRS6_WEIGHT_COUNT, FSRS_MODEL, MIN_ITEMS } from "./fsrs-params";
 import { parseReviewLog, trainingCsv } from "./review-log";
 import { DEFAULT_WEIGHTS, isDefaultWeights } from "./schedule";
-
-export const WASM_FILE = "fsrs-binding.wasm32-wasip1.wasm";
 
 /** The wasm declares 983 pages (61 MiB) as its minimum; 1024 is the loader's own default. */
 const INITIAL_PAGES = 1024;
@@ -62,7 +60,7 @@ async function withBinding<T>(readWasm: () => Promise<ArrayBuffer>, use: (stage:
 		const head = new Uint8Array(bytes, 0, Math.min(4, bytes.byteLength));
 		if (bytes.byteLength < 1024 || head[0] !== 0x00 || head[1] !== 0x61 || head[2] !== 0x73 || head[3] !== 0x6d) {
 			const hex = Array.from(head, (b) => b.toString(16).padStart(2, "0")).join(" ");
-			throw new Error(`${WASM_FILE} は wasm ファイルではありません（${bytes.byteLength} バイト、先頭 ${hex || "なし"}）。同期が途中の可能性があります`);
+			throw new Error(`埋め込みの wasm が wasm ファイルではありません（${bytes.byteLength} バイト、先頭 ${hex || "なし"}）。main.js が壊れているか、途中までしか届いていない可能性があります`);
 		}
 		at("compile");
 		const module = await WebAssembly.compile(bytes);

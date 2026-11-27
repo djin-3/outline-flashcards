@@ -10,5 +10,5 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 Third-party software
 
 ts-fsrs, the FSRS optimizer's JavaScript loader and runtime, and the compiled optimizer
-(fsrs-binding.wasm32-wasip1.wasm, which contains fsrs-rs) are included under their own licenses.
+(fsrs-binding.wasm32-wasip1.wasm, embedded in main.js, which contains fsrs-rs) are included under their own licenses.
 Their notices are in THIRD-PARTY-NOTICES.txt and at the top of main.js.

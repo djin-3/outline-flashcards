@@ -1,26 +1,16 @@
-// Copies the plugin files into release/ and zips them as outline-flashcards/.
-// The fourth is the optimizer's wasm, taken from the npm package so it is exactly what was tested.
-// The fifth, THIRD-PARTY-NOTICES.txt, travels with the wasm; Obsidian ignores it.
-import { cpSync, mkdirSync, rmSync, readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+// Copies the three files Obsidian installs into release/ and zips them as outline-flashcards/.
+// The optimizer's wasm and the third-party notices are inside main.js (the notices as its header comment).
+import { cpSync, mkdirSync, rmSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
-const WASM = "fsrs-binding.wasm32-wasip1.wasm";
-const files = [
-	["main.js", "main.js"],
-	["manifest.json", "manifest.json"],
-	["styles.css", "styles.css"],
-	[`node_modules/@open-spaced-repetition/binding-wasm32-wasip1/${WASM}`, WASM],
-	["THIRD-PARTY-NOTICES.txt", "THIRD-PARTY-NOTICES.txt"],
-];
+const files = ["main.js", "manifest.json", "styles.css"];
 rmSync("release", { recursive: true, force: true });
 mkdirSync("release/outline-flashcards", { recursive: true });
-for (const [from, name] of files) {
-	cpSync(from, `release/${name}`);
-	cpSync(from, `release/outline-flashcards/${name}`);
+for (const name of files) {
+	cpSync(name, `release/${name}`);
+	cpSync(name, `release/outline-flashcards/${name}`);
 }
-const wasm = readFileSync(files[3][0]);
-console.log(`${WASM}: ${wasm.length} bytes, sha256 ${createHash("sha256").update(wasm).digest("hex")}`);
+console.log(`main.js: ${statSync("main.js").size} bytes`);
 // python3 zipfile: available where the zip CLI is not.
 execFileSync("python3", ["-m", "zipfile", "-c", "outline-flashcards.zip", "outline-flashcards/"], { cwd: "release", stdio: "inherit" });
 rmSync("release/outline-flashcards", { recursive: true });

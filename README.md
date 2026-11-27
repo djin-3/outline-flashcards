@@ -29,7 +29,7 @@ Author: Djin-3
 - 記録がまだ少ないうちは（学習に使える復習がおよそ 600 件に届くまで）、既定の係数のままにする。
 - 採用した係数は次の評価から使う。すでに付いたカードの期限は動かない。
 - 設定の「最後の確認」に、いつ、何が起きたかと、その理由（比べた数字）が出る。「既定に戻す」「前の係数に戻す」で、いつでも戻せる。戻したあとは、記録が倍になるか 1 か月たつまで自動の確認を待つ。
-- 計算はすべて端末の中で行い、外部には何も送らない。同梱の `fsrs-binding.wasm32-wasip1.wasm` は、確認のときだけ読み込み、終わったら解放する。
+- 計算はすべて端末の中で行い、外部には何も送らない。計算に使う wasm（約 1.4MB）は `main.js` の中に入っていて、確認のときだけ取り出し、終わったら解放する。
 - 失敗しても通知は出さない。プラグインのフォルダの `error-log.jsonl` と開発者コンソールに理由が残り、次の条件まで再実行しない。
 
 ## ログの上限
@@ -40,7 +40,7 @@ Author: Djin-3
 
 ## インストール
 
-1. このプラグインの `main.js`、`manifest.json`、`styles.css`、`fsrs-binding.wasm32-wasip1.wasm` の 4 つを、保管庫の `.obsidian/plugins/outline-flashcards/` に置く（上書きでよい）。zip にはライセンス表示の `THIRD-PARTY-NOTICES.txt` も入っている。同じ場所に置いておくとよいが、なくても動く。自動最適化をオフにしても wasm は読み込まれないが、ファイルは置いておく。
+1. このプラグインの `main.js`、`manifest.json`、`styles.css` の 3 つを、保管庫の `.obsidian/plugins/outline-flashcards/` に置く（上書きでよい）。`main.js` は約 2.2MB ある。最適化の wasm とライセンス表示がその中に入っているため。ほかのファイルは要らない。
 2. Obsidian を再読み込みし、コミュニティプラグインから Outline Flashcards を有効にする。
 
 ## ライセンス
@@ -49,4 +49,4 @@ Author: Djin-3
 
 配布する `main.js` には [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs) 5.4.2 を同梱する。ts-fsrs は MIT License、Copyright (c) 2026 Open Spaced Repetition。全文は `LICENSE` と `main.js` 先頭のバナーにある。
 
-最適化には `@open-spaced-repetition/binding-wasm32-wasip1` 0.6.3（MIT）の wasm を別ファイルで同梱する。これに実行環境の `@napi-rs/wasm-runtime`、`@emnapi/core`、`@emnapi/runtime`（いずれも MIT）が付き、wasm の中には fsrs-rs（BSD-3-Clause、Copyright (c) 2023 Open Spaced Repetition）が入っている。著作権表示と許諾文は `THIRD-PARTY-NOTICES.txt`（zip に同梱）と `main.js` 先頭のバナーにある。
+最適化には `@open-spaced-repetition/binding-wasm32-wasip1` 0.6.3（MIT）の wasm を `main.js` に埋め込んで同梱する。これに実行環境の `@napi-rs/wasm-runtime`、`@emnapi/core`、`@emnapi/runtime`（いずれも MIT）が付き、wasm の中には fsrs-rs（BSD-3-Clause、Copyright (c) 2023 Open Spaced Repetition）が入っている。著作権表示と許諾文は、リポジトリの `THIRD-PARTY-NOTICES.txt` と `main.js` 先頭のバナーにある（配布物は `main.js` だけでも表示がそろう）。

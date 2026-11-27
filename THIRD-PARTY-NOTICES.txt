@@ -1,7 +1,7 @@
 Third-party software in Outline Flashcards
 
 main.js bundles the JavaScript packages in section 1.
-fsrs-binding.wasm32-wasip1.wasm (a separate file, loaded only when 係数を最適化 is pressed) is the compiled optimizer in section 2.
+fsrs-binding.wasm32-wasip1.wasm, embedded in main.js as a base64 string and decoded only when an automatic optimization runs, is the compiled optimizer in section 2.
 
 
 1. MIT License
