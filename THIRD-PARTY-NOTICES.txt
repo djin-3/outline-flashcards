@@ -1,19 +1,211 @@
 Third-party software in Outline Flashcards
 
-main.js bundles the JavaScript packages in section 1.
-fsrs-binding.wasm32-wasip1.wasm, embedded in main.js as a base64 string and decoded only when an automatic optimization runs, is the compiled optimizer in section 2.
+main.js contains third-party code of two kinds. All of it is under permissive licenses
+(MIT, BSD-3-Clause, ISC, BSL-1.0, Unicode-3.0). None is copyleft, and nothing is bundled
+under a GPL, LGPL, AGPL or MPL license.
+
+  1. JavaScript packages bundled by esbuild (7 packages, all MIT).
+  2. fsrs-binding.wasm32-wasip1.wasm, the FSRS optimizer compiled to WebAssembly. It is
+     embedded in main.js as a base64 string and decoded only when an automatic
+     optimization runs. It is built from fsrs-rs (BSD-3-Clause) and 70 Rust crates.
+
+How this list was made: the wasm comes from the npm package
+@open-spaced-repetition/binding-wasm32-wasip1 0.6.3, which is built from
+https://github.com/open-spaced-repetition/ts-fsrs (packages/binding) at commit
+c64b9617e61a9603737c1b97c6355ba2c3f6af16. The crate list is what
+`cargo tree -p fsrs-binding --target wasm32-wasip1 -e normal,build --locked` resolves from
+that commit's Cargo.lock. It includes build-time helpers such as syn and napi-derive, which
+are not linked into the wasm. Crates that are in the lock file only for other targets or
+other feature sets are not part of the wasm and are not listed:
+  cpufeatures, jiff-static, libc, log, portable-atomic, portable-atomic-util, r-efi, safe_arch, windows-link.
+Each crate's license was read from its package on crates.io, and the versions were checked
+against the crate paths inside the wasm itself (jiff 1.0.0, csv 1.4.0, itertools 0.15.0,
+itoa 1.0.18, napi 3.16.2, rand 0.10.3 and tokio 1.53.1 appear there).
 
 
-1. MIT License
---------------
-Applies to each of these, with the copyright shown:
+1. JavaScript packages (MIT License, text in section 3)
+---------------------------------------------------------
+  ts-fsrs 5.4.2                                         Copyright (c) 2026 Open Spaced Repetition
+  @open-spaced-repetition/binding-wasm32-wasip1 0.6.3   Copyright (c) 2026 Open Spaced Repetition
+    (the JavaScript loader of the optimizer; its wasm is section 2)
+  @napi-rs/wasm-runtime 1.2.7                           Copyright (c) 2020-present LongYinan
+  @emnapi/core 2.0.0-beta.3                             Copyright (c) 2021-present Toyobayashi
+  @emnapi/runtime 2.0.0-beta.3                          Copyright (c) 2021-present Toyobayashi
+  @emnapi/wasi-threads 2.2.0                            Copyright (c) 2021-present Toyobayashi
+  @tybys/wasm-util 0.10.5                               Copyright (c) 2022-present Toyobayashi
 
-  ts-fsrs 5.4.2                                      Copyright (c) 2026 Open Spaced Repetition
-  @open-spaced-repetition/binding-wasm32-wasip1 0.6.3 (JS loader and the package as a whole)
-                                                     Copyright (c) 2026 Open Spaced Repetition
-  @napi-rs/wasm-runtime 1.2.7                        Copyright (c) 2020-present LongYinan (napi-rs)
-  @emnapi/core, @emnapi/runtime, @emnapi/wasi-threads  Copyright (c) 2021-present Toyobayashi
-  @tybys/wasm-util 0.10.5                            Copyright (c) 2022-present Toyobayashi
+
+2. The optimizer wasm: fsrs-rs and Rust crates
+-----------------------------------------------
+fsrs 7.0.0 (https://github.com/open-spaced-repetition/fsrs-rs, rev 158a1151ee22)
+  License: BSD-3-Clause (text in section 3). Copyright (c) 2023, Open Spaced Repetition
+
+Rust crates. Where a crate offers a choice ("MIT OR Apache-2.0", "Unlicense OR MIT"), the
+MIT license is chosen, so no Apache-2.0 NOTICE obligation applies. Exceptions are marked.
+
+  autocfg 1.5.1   [declared: Apache-2.0 OR MIT; used under: MIT]
+      Copyright (c) 2018 Josh Stone
+  bitflags 2.13.2   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2014 The Rust Project Developers
+  bytemuck 1.25.2   [declared: Zlib OR Apache-2.0 OR MIT; used under: MIT]
+      Copyright (c) 2019 Daniel "Lokathor" Gee.
+  cfg-if 1.0.5   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2014 Alex Crichton
+  chacha20 0.10.2   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2019-2026 The RustCrypto Project Developers
+  convert_case 0.12.0   [declared: MIT; used under: MIT]
+      Copyright (c) 2025 rutrum
+  crossbeam-deque 0.8.8   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2019 The Crossbeam Project Developers
+  crossbeam-epoch 0.9.21   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2019 The Crossbeam Project Developers
+  crossbeam-utils 0.8.23   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2019 The Crossbeam Project Developers
+  csv 1.4.0   [declared: Unlicense/MIT; used under: MIT]
+      Copyright (c) 2015 Andrew Gallant
+  csv-core 0.1.13   [declared: Unlicense/MIT; used under: MIT]
+      Copyright (c) 2015 Andrew Gallant
+  ctor 1.0.13   [declared: Apache-2.0 OR MIT; used under: MIT]
+      (the crate's license file names no copyright holder)
+  either 1.18.0   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2015
+  futures 0.3.34   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
+  futures-channel 0.3.34   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
+  futures-core 0.3.34   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
+  futures-executor 0.3.34   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
+  futures-io 0.3.34   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
+  futures-macro 0.3.34   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
+  futures-sink 0.3.34   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
+  futures-task 0.3.34   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
+  futures-util 0.3.34   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
+  getrandom 0.4.3   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2018-2026 The rust-random Project Developers; Copyright (c) 2014 The Rust Project Developers
+  heck 0.5.0   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2015 The Rust Project Developers
+  itertools 0.15.0   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2015
+  itoa 1.0.18   [declared: MIT OR Apache-2.0; used under: MIT]
+      (the crate's license file names no copyright holder)
+  jiff 1.0.0   [declared: Unlicense OR MIT; used under: MIT]
+      Copyright (c) 2015 Andrew Gallant
+  jiff-core 1.0.1   [declared: Unlicense OR MIT; used under: MIT]
+      Copyright (c) 2015 Andrew Gallant
+  jiff-tzdb 1.0.0   [declared: Unlicense OR MIT; used under: MIT]
+      Copyright (c) 2015 Andrew Gallant
+  libloading 0.9.0   [declared: ISC; used under: ISC]
+      Copyright © 2015, Simonas Kazlauskas
+  libm 0.2.16   [declared: MIT; used under: MIT]
+      copyright license to reproduce, prepare Derivative Works of,; Copyright (c) 2018 Jorge Aparicio; copyright:; Copyright © 2005-2020 Rich Felker, et al.; Copyright © 1993,2004 Sun Microsystems or; Copyright © 2003-2011 David Schultz or; Copyright © 2003-2009 Steven G. Kargl or; Copyright © 2003-2009 Bruce D. Evans or; Copyright © 2008 Stephen L. Moshier or; Copyright © 2017-2018 Arm Limited
+  matrixmultiply 0.3.11   [declared: MIT/Apache-2.0; used under: MIT]
+      Copyright (c) 2016 - 2023 Ulrik Sverdrup "bluss"; Copyright (c) 2021 DutchGhost [constparse.rs]
+  memchr 2.8.3   [declared: Unlicense OR MIT; used under: MIT]
+      Copyright (c) 2015 Andrew Gallant
+  napi 3.16.2   [declared: MIT; used under: MIT]
+      Copyright (c) 2020-present LongYinan
+  napi-build 2.6.0   [declared: MIT; used under: MIT]
+      Copyright (c) 2020-present LongYinan
+  napi-derive 3.7.1   [declared: MIT; used under: MIT]
+      Copyright (c) 2020-present LongYinan
+  napi-derive-backend 7.0.1   [declared: MIT; used under: MIT]
+      Copyright (c) 2020-present LongYinan
+  napi-sys 3.4.1   [declared: MIT; used under: MIT]
+      Copyright (c) 2020-present LongYinan
+  ndarray 0.17.2   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2015 - 2021 Ulrik Sverdrup "bluss",
+  nohash-hasher 0.2.0   [declared: Apache-2.0 OR MIT; used under: MIT]
+      Copyright 2018 Parity Technologies (UK) Ltd.
+  num-complex 0.4.6   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2014 The Rust Project Developers
+  num-integer 0.1.47   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2014 The Rust Project Developers
+  num-traits 0.2.19   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2014 The Rust Project Developers
+  pin-project-lite 0.2.17   [declared: Apache-2.0 OR MIT; used under: MIT]
+      (the crate's license file names no copyright holder)
+  proc-macro2 1.0.107   [declared: MIT OR Apache-2.0; used under: MIT]
+      (the crate's license file names no copyright holder)
+  quote 1.0.47   [declared: MIT OR Apache-2.0; used under: MIT]
+      (the crate's license file names no copyright holder)
+  rand 0.10.3   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright 2018 Developers of the Rand project; Copyright (c) 2014 The Rust Project Developers
+  rand_core 0.10.1   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2018-2026 The Rand Project Developers
+  rand_distr 0.6.0   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright 2018 Developers of the Rand project
+  rawpointer 0.2.1   [declared: MIT/Apache-2.0; used under: MIT]
+      Copyright (c) 2015
+  rayon 1.12.0   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2010 The Rust Project Developers
+  rayon-core 1.13.0   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2010 The Rust Project Developers
+  rustc-hash 2.1.3   [declared: Apache-2.0 OR MIT; used under: MIT]
+      (the crate's license file names no copyright holder)
+  ryu 1.0.23   [declared: Apache-2.0 OR BSL-1.0; used under: BSL-1.0]
+      (the crate's license file names no copyright holder)
+  semver 1.0.28   [declared: MIT OR Apache-2.0; used under: MIT]
+      (the crate's license file names no copyright holder)
+  serde 1.0.229   [declared: MIT OR Apache-2.0; used under: MIT]
+      (the crate's license file names no copyright holder)
+  serde_core 1.0.229   [declared: MIT OR Apache-2.0; used under: MIT]
+      (the crate's license file names no copyright holder)
+  serde_derive 1.0.229   [declared: MIT OR Apache-2.0; used under: MIT]
+      (the crate's license file names no copyright holder)
+  serde_json 1.0.154   [declared: MIT OR Apache-2.0; used under: MIT]
+      (the crate's license file names no copyright holder)
+  slab 0.4.12   [declared: MIT; used under: MIT]
+      Copyright (c) 2019 Carl Lerche
+  snafu 0.9.2   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2019- Jake Goulding
+  snafu-derive 0.9.2   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2019- Jake Goulding
+  syn 2.0.119   [declared: MIT OR Apache-2.0; used under: MIT]
+      (the crate's license file names no copyright holder)
+  syn 3.0.6   [declared: MIT OR Apache-2.0; used under: MIT]
+      (the crate's license file names no copyright holder)
+  tokio 1.53.1   [declared: MIT; used under: MIT]
+      Copyright (c) Tokio Contributors
+  tokio-stream 0.1.19   [declared: MIT; used under: MIT]
+      Copyright (c) Tokio Contributors
+  unicode-ident 1.0.26   [declared: (MIT OR Apache-2.0) AND Unicode-3.0; used under: MIT (data tables: Unicode-3.0)]
+      (the crate's license file names no copyright holder)
+  unicode-segmentation 1.13.3   [declared: MIT OR Apache-2.0; used under: MIT]
+      Copyright (c) 2015 The Rust Project Developers
+  wide 1.7.1   [declared: Zlib OR Apache-2.0 OR MIT; used under: MIT]
+      Copyright (c) 2020 Daniel "Lokathor" Gee
+  zmij 1.0.23   [declared: MIT; used under: MIT]
+      (the crate's license file names no copyright holder)
+
+Notes:
+  - jiff-tzdb embeds a snapshot of the IANA time zone database. The IANA tz code and data
+    are in the public domain.
+  - ryu is used under BSL-1.0, libloading is ISC (texts in section 3).
+  - unicode-ident is a build-time helper of the proc-macro crates and is not linked into the
+    wasm. Its Unicode-3.0 text is in section 3 anyway.
+  - Like any wasm32-wasip1 build, the wasm also contains the Rust standard library (MIT OR
+    Apache-2.0, used under MIT, Copyright (c) The Rust Project Developers) and, probably, parts
+    of wasi-libc, whose own code is under "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+    (used under MIT) and which includes musl (MIT, Copyright (c) 2005-2020 Rich Felker, et al.)
+    and dlmalloc (MIT OR Apache-2.0). These are not listed in Cargo.lock, so this paragraph is
+    from the projects' documented licenses, not from a scan of the binary.
+  - napi, napi-sys, napi-derive, napi-derive-backend and napi-build declare MIT, but their
+    crate packages carry no license file. The copyright line is taken from the napi-rs/napi-rs
+    repository, whose LICENSE is the MIT License.
+
+
+3. License texts
+----------------
+
+MIT License (the standard text; every package and crate above marked MIT uses it with its
+own copyright line)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -33,19 +225,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-
-2. fsrs-binding.wasm32-wasip1.wasm
-----------------------------------
-Built by Open Spaced Repetition from ts-fsrs/packages/binding and distributed in
-the npm package @open-spaced-repetition/binding-wasm32-wasip1 0.6.3 (MIT, section 1).
-It contains fsrs-rs (https://github.com/open-spaced-repetition/fsrs-rs), which is
-under the BSD 3-Clause License below, and the other Rust crates compiled into it
-(for example csv, itertools, jiff, napi, rand, tokio), each under its own license.
-Their texts are in the package's source repository and are not reproduced here.
-The 79 crates in the binding's Cargo.lock were checked by license type on
-crates.io: all are MIT, Apache-2.0, ISC, Zlib, BSL-1.0 or Unlicense, alone or as
-one of the options. None is copyleft-only. The crates that fsrs-rs itself pulls
-in were not checked.
 
 BSD 3-Clause License
 
@@ -75,3 +254,89 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+ISC License (libloading)
+
+Copyright © 2015, Simonas Kazlauskas
+
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without
+fee is hereby granted, provided that the above copyright notice and this permission notice appear
+in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
+SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+
+
+Boost Software License 1.0 (ryu)
+
+Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of the software and accompanying documentation covered by
+this license (the "Software") to use, reproduce, display, distribute,
+execute, and transmit the Software, and to prepare derivative works of the
+Software, and to permit third-parties to whom the Software is furnished to
+do so, all subject to the following:
+
+The copyright notices in the Software and this entire statement, including
+the above license grant, this restriction and the following disclaimer,
+must be included in all copies of the Software, in whole or in part, and
+all derivative works of the Software, unless such copies or derivative
+works are solely in the form of machine-executable object code generated by
+a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+Unicode License v3 (unicode-ident)
+
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2023 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.

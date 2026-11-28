@@ -1,4 +1,5 @@
 // In-memory cache of parsed cards per note. Reads with cachedRead only.
+import type { IndexWarning } from "./i18n";
 import { type Card, type Syntax, dedupeAcrossNotes, mayHaveCards, parseCards } from "./parser";
 
 /** How many notes `ready()` / `reload()` may read at the same time. */
@@ -42,7 +43,7 @@ export class CardIndex {
 	constructor(
 		private readonly vault: IndexVault,
 		private readonly syntax: () => Syntax,
-		private readonly onWarn?: (message: string) => void,
+		private readonly onWarn?: (warning: IndexWarning) => void,
 	) {}
 
 	/** Reads every note once. Later calls reuse the result until `reload`. */
@@ -62,14 +63,14 @@ export class CardIndex {
 		this.all = null;
 		const files = this.vault.getMarkdownFiles();
 		const failed = (await mapPool(files, READ_CONCURRENCY, (f) => this.read(f))).filter((ok) => !ok).length;
-		if (failed > 0) this.onWarn?.(`Outline Flashcards: ${failed} 件のノートを読めませんでした`);
+		if (failed > 0) this.onWarn?.({ kind: "some", count: failed });
 	}
 
 	/** Re-reads one note if it changed since the cached read. */
 	async update(file: IndexedFile): Promise<void> {
 		if (file.extension !== "md") return;
 		if (this.notes.get(file.path)?.mtime === file.stat.mtime) return;
-		if (!(await this.read(file))) this.onWarn?.(`Outline Flashcards: ${file.path} を読めませんでした`);
+		if (!(await this.read(file))) this.onWarn?.({ kind: "one", path: file.path });
 	}
 
 	remove(path: string) {

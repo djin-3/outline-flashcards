@@ -1,52 +1,100 @@
 # Outline Flashcards
 
-Turn nested bullet lists into spaced-repetition flashcards.
+English | [日本語](README.ja.md)
 
-Author: Djin-3
+An Obsidian plugin that turns nested bullet lists into spaced-repetition flashcards, scheduled with FSRS. By Djin-3.
 
-ノートの箇条書きをカードにして、間隔反復（FSRS）で復習する。既定の記号は `;;`（設定で変更できる）。記号の右が空なら、子項目が答えになる。
+Write a question, a marker (`;;` by default, changeable in settings), and the answer. If nothing follows the marker, the child items become the answer.
 
 ```
-- 首都はどこ？ ;;
-    - 東京
+- What is the capital of Japan? ;; Tokyo
+- Primary colors of light ;;
+    - Red
+    - Green
+    - Blue
 ```
 
-外部サービスへの通信はしない。広告や利用状況の送信もない。復習記録はプラグインの `data.json` に保存する。`isDesktopOnly` は false。Node.js や Electron の API を使わないので、デスクトップとモバイルの両方で動く。
+The plugin makes no network requests, sends no usage data, and shows no ads. Everything it stores stays in your vault. It uses no Node.js or Electron APIs, so it works on desktop and mobile (`isDesktopOnly` is false). The screens follow Obsidian's language setting: Japanese when Obsidian is Japanese, English otherwise.
 
-## 使い方
+## Usage
 
-リボン、またはコマンド「全ノートを復習」でタグを選んで復習を始める。「このノートのカードを復習」は、開いているノートだけを対象にする。答えを出してから、もう一度 / 難しい / 普通 / 簡単で評価する。押し間違えたときは、戻る操作で直前の評価を取り消せる。
+1. Add `;;` to a list item, as above.
+2. Run the command **Review all notes** (or use the ribbon icon), pick a tag or **All**, and start. **Review cards in this note** reviews only the open note.
+3. Show the answer, then rate it: **Again**, **Hard**, **Good** or **Easy**. Each button shows when the card will come back. Rated the wrong button? Use the back button to undo the last rating.
+4. The ⋮ menu in the review window lets you edit the card's lines in the note without leaving the review.
 
-設定で、カード記号、1日の新規カード上限、ランダムに出す、対象タグ、除外フォルダを変えられる。複数行カードの区切りと終わり、除外記号、FSRS の係数（自動で最適化を含む）は、設定の下のほうの「詳しい設定」にまとめてある。ランダムに出すをオンにすると、今日出すカードの順番だけが混ざる。`%%` コメントはカードにしない。
+Things that are not cards: a marker inside a word (`foo;;bar`), three markers in a row, a marker inside inline code or a code block, a card with no answer and no children, and anything inside a `%%comment%%`.
 
-## FSRS の係数の自動最適化
+### Card ID
 
-何も設定しなくても、復習の記録（`review-log.jsonl`）から、自分の記憶に合う係数（FSRS-6 の 21 個）を自動で確認する。設定の「詳しい設定」にある「FSRS：自動で最適化」で切れる（既定はオン）。
+On the first rating, the plugin appends an Obsidian block ID (` ^abc123`) to the card's line. With an ID, the card keeps its review history when you reword the question. You can also add IDs yourself.
 
-- 動くのは、記録が 100 件たまったあとの、復習の画面を閉じて少したったとき、またはアプリを開いて 1 分半ほどたったとき。復習中には動かない。その後は、記録が前回の 2 倍になるか、前回から 1 か月たつたびに確認する。
-- 確認では、新しい係数を「最近の復習のうち学習に使っていない部分」で試す。時間順に 3 つの区間を取り、各区間は、それより前の復習だけで学習した係数で試す。
-- 新しい係数が、既定の係数と今使っている係数の両方より、すべての区間でよく当たり、全体で 1.5% 以上よく当たったときだけ採用する。採用すると通知を 1 行出す。それ以外は何も出さない。
-- 記録がまだ少ないうちは（学習に使える復習がおよそ 600 件に届くまで）、既定の係数のままにする。
-- 採用した係数は次の評価から使う。すでに付いたカードの期限は動かない。
-- 設定の「最後の確認」に、いつ、何が起きたかと、その理由（比べた数字）が出る。「既定に戻す」「前の係数に戻す」で、いつでも戻せる。戻したあとは、記録が倍になるか 1 か月たつまで自動の確認を待つ。
-- 計算はすべて端末の中で行い、外部には何も送らない。計算に使う wasm（約 1.4MB）は `main.js` の中に入っていて、確認のときだけ取り出し、終わったら解放する。
-- 失敗しても通知は出さない。プラグインのフォルダの `error-log.jsonl` と開発者コンソールに理由が残り、次の条件まで再実行しない。
+### Multi-line cards
 
-## ログの上限
+For a question or an answer that does not fit in one line, put a separator line (`;;;` by default) between them, and end the answer with a stop line (`__` by default):
 
-- `review-log.jsonl` は、最後の評価から 2 年以上たったカードの分を、カード単位で消す（途中で切るとそのカードは学習に使えなくなるため、カードの履歴は丸ごと残すか丸ごと消す）。復習を続けているカードは、昔の分も残す。10 万行を超えたら、学習に使えないカード、次に長く復習していないカードから消す。
-- `error-log.jsonl` は、600 行を超えたら最後の 300 行だけ残す。
-- どちらも 1 週間に 1 回以内、アプリを開いてしばらくたったとき、または復習のあとに行う。書き換えは、新しいファイルを書いて読み返してから入れ替える。途中で止まっても、次の起動で元に戻す。
+```
+Name all three primary colors of light.
+;;;
+- Red
+- Green
+- Blue
+__
+```
 
-## インストール
+The text above the separator is the question; the text below it, up to the stop line, is the answer. Both can be several lines, can contain lists, quotes and so on. An outline card inside a multi-line card stays its own card. Both lines are configurable under **Advanced settings**.
 
-1. このプラグインの `main.js`、`manifest.json`、`styles.css` の 3 つを、保管庫の `.obsidian/plugins/outline-flashcards/` に置く（上書きでよい）。`main.js` は約 2.2MB ある。最適化の wasm とライセンス表示がその中に入っているため。ほかのファイルは要らない。
-2. Obsidian を再読み込みし、コミュニティプラグインから Outline Flashcards を有効にする。
+### Leaving a line out of an answer
 
-## ライセンス
+Put the exclusion marker (`:` by default) at the start of a child item to leave that item, and everything below it, out of the parent's answer. If that item is itself a card, it stays a card.
 
-プラグイン本体は BSD Zero Clause License (0BSD)。公式サンプルプラグインの文面を受け継ぎ、Copyright は Dynalist Inc. と Djin-3。
+## Settings
 
-配布する `main.js` には [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs) 5.4.2 を同梱する。ts-fsrs は MIT License、Copyright (c) 2026 Open Spaced Repetition。全文は `LICENSE` と `main.js` 先頭のバナーにある。
+- **Card marker**, **New cards per day** (default 20), **Random order** (shuffles only the order of today's cards).
+- **Target tags**: limit **Review all notes** to these tags (and the tags under them). Empty means all notes.
+- **Excluded folders**.
+- **Advanced settings**: multi-line separator and end, exclusion marker, and the FSRS weights (see below).
 
-最適化には `@open-spaced-repetition/binding-wasm32-wasip1` 0.6.3（MIT）の wasm を `main.js` に埋め込んで同梱する。これに実行環境の `@napi-rs/wasm-runtime`、`@emnapi/core`、`@emnapi/runtime`（いずれも MIT）が付き、wasm の中には fsrs-rs（BSD-3-Clause、Copyright (c) 2023 Open Spaced Repetition）が入っている。著作権表示と許諾文は、リポジトリの `THIRD-PARTY-NOTICES.txt` と `main.js` 先頭のバナーにある（配布物は `main.js` だけでも表示がそろう）。
+## FSRS and automatic optimization
+
+Scheduling uses [FSRS-6](https://github.com/open-spaced-repetition/ts-fsrs). With no setup, the plugin also tries to fit the 21 FSRS weights to your own reviews, using your review log (`review-log.jsonl`). You can turn this off under **Advanced settings → FSRS: automatic optimization** (on by default).
+
+- It runs once at least 100 reviews have accumulated, a little after you close a review, or about a minute and a half after Obsidian opens. It never runs during a review. After that it checks again each time the log doubles or a month has passed.
+- New weights are tried on recent reviews that were not used for training: three time-ordered ranges, each tested with weights trained only on the reviews before it.
+- They are adopted only if they predict better than both the default weights and the weights in use in every range, and at least 1.5% better overall. When that happens you get a one-line notice; otherwise nothing is shown.
+- While there are too few usable reviews (about 600), the default weights stay.
+- New weights apply from the next rating. Due dates already set do not change.
+- **FSRS: last check** shows when it ran, what happened and the numbers compared. **FSRS: reset to the default weights** and **FSRS: restore the previous weights** let you go back at any time; after that the automatic check waits until the log doubles or a month passes.
+- All computation happens on your device. The optimizer is a WebAssembly module (about 1.4 MB) inside `main.js`; it is unpacked only for a check and released afterwards.
+- A failure shows no notice. The reason is written to `error-log.jsonl` and the developer console, and nothing is retried until the next condition is met.
+
+## Where your data is stored
+
+- Review records (due dates, FSRS state, weights): `data.json` in the plugin folder, `.obsidian/plugins/outline-flashcards/`.
+- Review history: `review-log.jsonl` in the same folder. Failures: `error-log.jsonl`.
+- In your notes, the only change is the ` ^id` appended to a card's line on its first rating (and edits you save from the review window).
+- Nothing leaves your device.
+
+### Log size limits
+
+- `review-log.jsonl` drops, card by card, cards whose last rating is over 2 years old (a card's history is kept whole or removed whole). Cards you still review keep their old history. Above 100,000 lines, cards that cannot be used for training go first, then the ones reviewed longest ago.
+- `error-log.jsonl` keeps its last 300 lines once it passes 600.
+- Both happen at most once a week, a little after Obsidian opens or after a review. A rewrite writes a new file, reads it back, then swaps it in; if it stops halfway, the next start restores the original.
+
+## Install
+
+The plugin is not in the community plugin list yet. Put these three files from the release into `<your vault>/.obsidian/plugins/outline-flashcards/` (overwrite if present), then reload Obsidian and enable **Outline Flashcards** under Community plugins:
+
+- `main.js` (about 2.2 MB: it contains the optimizer and the license notices)
+- `manifest.json`
+- `styles.css`
+
+No other file is needed. Tools that fetch exactly these three files, such as BRAT, work too.
+
+A sample vault is in `sample-vault/`.
+
+## License
+
+The plugin is under the BSD Zero Clause License (0BSD). The text follows the `LICENSE` of Obsidian's official sample plugin, so the copyright lines are Dynalist Inc. (as in the sample plugin) and Djin-3. 0BSD does not require keeping them; they are kept to record where the text comes from.
+
+`main.js` bundles [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs) 5.4.2 (MIT, Copyright (c) 2026 Open Spaced Repetition) and a WebAssembly build of the FSRS optimizer: `@open-spaced-repetition/binding-wasm32-wasip1` 0.6.3 (MIT) with its runtime `@napi-rs/wasm-runtime`, `@emnapi/core` and `@emnapi/runtime` (MIT), and, inside the wasm, fsrs-rs (BSD-3-Clause, Copyright (c) 2023 Open Spaced Repetition) and Rust crates under MIT, Apache-2.0, ISC, BSL-1.0, Unicode-3.0 and public-domain terms. None of them is under a copyleft license. The copyright notices and license texts are in [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt) and at the top of `main.js`, so `main.js` alone carries them.

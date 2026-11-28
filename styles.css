@@ -159,7 +159,7 @@
 	padding: 0.85em 1.25em;
 	border-top: 1px solid var(--background-modifier-border);
 }
-/* 答えを見る: the whole footer width, tall and bold (grade buttons unchanged). */
+/* Show answer: the whole footer width, tall and bold (grade buttons unchanged). */
 .outline-flashcards-footer > button.outline-flashcards-reveal {
 	flex: 1 1 100%;
 	width: 100%;
@@ -220,7 +220,7 @@
 	font-size: var(--font-ui-small, 13px);
 }
 
-/* Deck picker (全ノートを復習). Size rules use .modal-container + overlay class
+/* Deck picker (Review all notes). Size rules use .modal-container + overlay class
    + .modal + our class (specificity 0,4,0) so app, mobile (.is-mobile .modal)
    and theme rules cannot shrink the dialog to its content, the same way the
    review modal does. Height is fixed; only the tag list scrolls. */

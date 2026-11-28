@@ -19,13 +19,6 @@ import {
 	sessionProgress,
 } from "./session";
 
-const GRADE_LABELS: Record<Grade, string> = {
-	again: "もう一回",
-	hard: "難しい",
-	good: "普通",
-	easy: "簡単",
-};
-
 function isEditable(target: EventTarget | null): boolean {
 	if (!(target instanceof HTMLElement)) return false;
 	return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
@@ -151,7 +144,7 @@ export class ReviewModal extends Modal {
 				// Without an id an edited question could not be followed, so add one first.
 				const r = await this.plugin.assignBlockId(card);
 				if (r.kind === "ok") this.session.queue[0] = r.card;
-				else new Notice(`Outline Flashcards: ${r.why}ので ID を付けずに開きます。問題文を直すと、今回の復習ではこのカードを追えなくなります`);
+				else new Notice(this.plugin.m.openWithoutId(this.plugin.m.why[r.why]));
 			}
 		} finally {
 			this.busy = false;
@@ -170,16 +163,16 @@ export class ReviewModal extends Modal {
 		const body = el.createDiv({ cls: "outline-flashcards-body" });
 		const card = this.session.queue[0];
 		if (this.phase === "done" || !card) {
-			body.createEl("p", { cls: "outline-flashcards-done", text: `おつかれさま。${this.session.reviewed} 回復習しました。` });
+			body.createEl("p", { cls: "outline-flashcards-done", text: this.plugin.m.reviewDone(this.session.reviewed) });
 			return;
 		}
 
 		body.createDiv({ cls: "outline-flashcards-note", text: noteCaption(card.path) });
 
 		if (this.phase === "gone") {
-			body.createEl("p", { cls: "outline-flashcards-gone", text: "このカードはノートからなくなりました。" });
+			body.createEl("p", { cls: "outline-flashcards-gone", text: this.plugin.m.cardGone });
 			const footer = this.addFooter(el);
-			footer.createEl("button", { text: "次へ", cls: "mod-cta" }).addEventListener("click", () => this.next());
+			footer.createEl("button", { text: this.plugin.m.next, cls: "mod-cta" }).addEventListener("click", () => this.next());
 			return;
 		}
 
@@ -190,7 +183,7 @@ export class ReviewModal extends Modal {
 		void MarkdownRenderer.render(this.app, card.question, question, card.path, renderer);
 		const footer = this.addFooter(el);
 		if (this.phase === "question") {
-			footer.createEl("button", { text: "答えを見る", cls: "mod-cta outline-flashcards-reveal" }).addEventListener("click", () => this.setPhase("answer"));
+			footer.createEl("button", { text: this.plugin.m.showAnswer, cls: "mod-cta outline-flashcards-reveal" }).addEventListener("click", () => this.setPhase("answer"));
 		} else {
 			const answer = body.createDiv({ cls: "outline-flashcards-answer" });
 			void MarkdownRenderer.render(this.app, card.answer, answer, card.path, renderer);
@@ -199,8 +192,8 @@ export class ReviewModal extends Modal {
 			const row = footer.createDiv({ cls: "outline-flashcards-actions" });
 			for (const grade of GRADES) {
 				const btn = row.createEl("button", { cls: `outline-flashcards-grade is-${grade}` });
-				btn.createDiv({ text: GRADE_LABELS[grade] });
-				btn.createDiv({ cls: "outline-flashcards-interval", text: previewLabel(prev, grade, now, this.plugin.data.fsrs.current?.weights) });
+				btn.createDiv({ text: this.plugin.m[grade] });
+				btn.createDiv({ cls: "outline-flashcards-interval", text: previewLabel(prev, grade, now, this.plugin.m, this.plugin.data.fsrs.current?.weights) });
 				btn.addEventListener("click", () => void this.grade(grade));
 			}
 		}
@@ -216,12 +209,12 @@ export class ReviewModal extends Modal {
 		const actions = header.createDiv({ cls: "outline-flashcards-header-actions" });
 		const undo = actions.createDiv({
 			cls: "clickable-icon outline-flashcards-undo",
-			attr: { "aria-label": "一つ前の問題に戻る" },
+			attr: { "aria-label": this.plugin.m.undoLabel },
 		});
 		setIcon(undo, "undo-2");
 		if (!this.busy && s.undo.length > 0) undo.addEventListener("click", () => void this.undo());
 		else undo.addClass("is-disabled");
-		const edit = actions.createDiv({ cls: "clickable-icon outline-flashcards-edit", attr: { "aria-label": "ノートで編集" } });
+		const edit = actions.createDiv({ cls: "clickable-icon outline-flashcards-edit", attr: { "aria-label": this.plugin.m.editLabel } });
 		setIcon(edit, "pencil");
 		if (this.canEdit()) edit.addEventListener("click", () => void this.startEdit());
 		else edit.addClass("is-disabled");
@@ -229,7 +222,7 @@ export class ReviewModal extends Modal {
 		const card = this.phase === "done" ? undefined : s.queue[0];
 		const label = card
 			? deckLabel({ noteTags: this.plugin.noteTags(card.path), scope: s.scope, basename: noteCaption(card.path) })
-			: deckTitle(s.scope);
+			: deckTitle(s.scope, this.plugin.m);
 		const status = header.createDiv({ cls: "outline-flashcards-status" });
 		status.createSpan({ cls: "outline-flashcards-deck", text: label });
 		const remaining = card ? s.queue.length : 0;

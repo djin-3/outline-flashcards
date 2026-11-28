@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { JA } from "../src/i18n";
 import { describe, expect, it } from "vitest";
 import { type AutoInput, OptimizerError, autoOptimize } from "../src/optimizer";
 import { type LogEntry, logLine } from "../src/review-log";
@@ -21,7 +22,7 @@ const lines = (entries: LogEntry[]) => entries.map(logLine).join("");
 const entry = (k: string, t: number, r: 1 | 2 | 3 | 4, s: 0 | 1 | 2 | 3): LogEntry => ({ k: k as LogEntry["k"], t, r, s });
 
 function input(entries: LogEntry[], extra: Partial<AutoInput> = {}): AutoInput {
-	return { logText: lines(entries), readWasm, timeZone: "Asia/Tokyo", offsetMinutes: 540, current: null, ...extra };
+	return { logText: lines(entries), readWasm, messages: JA, timeZone: "Asia/Tokyo", offsetMinutes: 540, current: null, ...extra };
 }
 
 /** Deterministic fake history: each card is new, then learning, then reviews at growing gaps. */

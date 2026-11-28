@@ -8,6 +8,7 @@ import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { autoOptimize } from "../src/optimizer";
 import { base64ToBytes } from "../src/embedded-wasm";
+import { JA } from "../src/i18n";
 import { logLine } from "../src/review-log";
 import { DEFAULT_WEIGHTS } from "../src/schedule";
 import { simulate } from "./sim";
@@ -29,7 +30,11 @@ let probe: {
 	auto: { outcome: string } | null;
 	weights: number[] | null;
 	notices: string[];
+	ui: { ribbon: string; commands: string[]; settings: { name: string | null; desc: string | null; heading: boolean }[] };
 };
+type Probe = typeof probe;
+let ja: Probe;
+let jaOldObsidian: Probe;
 
 beforeAll(() => {
 	execFileSync("node", ["esbuild.config.mjs", "production"], { cwd: REPO, stdio: "pipe" });
@@ -40,8 +45,14 @@ beforeAll(() => {
 	for (const f of ["main.js", "manifest.json", "styles.css"]) copyFileSync(path.join(REPO, f), path.join(pluginDir, f));
 	logText = simulate({ truth: OTHER, days: 150, newPerDay: 10, seed: 11, start: START }).map(logLine).join("");
 	writeFileSync(path.join(pluginDir, "review-log.jsonl"), logText);
-	const stdout = execFileSync("node", [path.join(REPO, "test/bundle-probe.cjs"), pluginDir, REPO], { env: { ...process.env, TZ: "Asia/Tokyo" }, encoding: "utf8", maxBuffer: 1 << 24 });
-	probe = JSON.parse(stdout.split("\n").find((l) => l.startsWith("PROBE "))!.slice(6));
+	const run = (env: Record<string, string>): Probe => {
+		const stdout = execFileSync("node", [path.join(REPO, "test/bundle-probe.cjs"), pluginDir, REPO], { env: { ...process.env, TZ: "Asia/Tokyo", ...env }, encoding: "utf8", maxBuffer: 1 << 24 });
+		return JSON.parse(stdout.split("\n").find((l) => l.startsWith("PROBE "))!.slice(6));
+	};
+	probe = run({ PROBE_LANGUAGE: "en" });
+	ja = run({ PROBE_LANGUAGE: "ja" });
+	// Obsidian before 1.8 has no getLanguage(); moment.locale() stands in.
+	jaOldObsidian = run({ PROBE_LANGUAGE: "ja", PROBE_OLD_OBSIDIAN: "1" });
 	console.log(`main.js ${statSync(path.join(REPO, "main.js")).size} bytes; require ${probe.requireMs.toFixed(1)} ms; onload ${probe.onloadMs.toFixed(1)} ms; first optimization ${probe.optimizeMs.toFixed(0)} ms`);
 }, 240_000);
 
@@ -82,10 +93,60 @@ describe("main.js with the embedded wasm", () => {
 			timeZone: "Asia/Tokyo",
 			offsetMinutes: 540,
 			current: null,
+			messages: JA,
 		});
 		expect(fromFile.kind).toBe("judged");
 		if (fromFile.kind !== "judged") return;
 		expect(fromFile.weights).not.toBeNull();
 		expect(probe.weights).toEqual(fromFile.weights);
 	}, 240_000);
+});
+
+const JAPANESE = /[\u3040-\u30ff\u4e00-\u9fff]/;
+
+describe("language of the built main.js", () => {
+	// The Japanese the plugin showed before 0.14.0, copied from that version's source.
+	const OLD_SETTING_NAMES = [
+		"カード記号",
+		"1日の新規カード上限",
+		"ランダムに出す",
+		"対象タグ",
+		"除外フォルダ",
+		"詳しい設定",
+		"複数行カードの区切り",
+		"複数行カードの終わり",
+		"除外記号",
+		"FSRS：今使っている係数",
+		"FSRS：自動で最適化",
+		"FSRS：最後の確認",
+		"FSRS：既定の係数に戻す",
+	];
+
+	it("Japanese Obsidian: ribbon, commands, settings and the notice are the old Japanese text", () => {
+		expect(ja.ui.ribbon).toBe("Outline Flashcards: 全ノートを復習");
+		expect(ja.ui.commands).toEqual(["全ノートを復習", "このノートのカードを復習", "復習を再開", "復習をやめる", "使われていない記録を掃除"]);
+		expect(ja.ui.settings.map((s) => s.name)).toEqual(OLD_SETTING_NAMES);
+		expect(ja.ui.settings[0]!.desc).toBe("問題と答えを区切る記号。空白は使えない。既定 ;;。");
+		expect(ja.ui.settings[1]!.desc).toBe("1日に初めて出すカードの枚数。既定 20。");
+		expect(ja.ui.settings.find((s) => s.name === "FSRS：今使っている係数")!.desc).toMatch(/^最適化した係数（FSRS-6）を使っています。\d{4}-\d\d-\d\d に、学習に使った復習 \d+ 件から計算しました。$/);
+		expect(ja.notices).toHaveLength(1);
+		expect(ja.notices[0]).toMatch(/^Outline Flashcards: 係数を最適化しました（予測のはずれ \d\.\d{3} → \d\.\d{3}）$/);
+	});
+
+	it("an older Obsidian without getLanguage() follows moment's locale", () => {
+		expect(jaOldObsidian.ui.ribbon).toBe("Outline Flashcards: 全ノートを復習");
+		expect(jaOldObsidian.ui.settings.map((s) => s.name)).toEqual(OLD_SETTING_NAMES);
+	});
+
+	it("English Obsidian: the same screens, in English, with no Japanese character anywhere", () => {
+		expect(probe.ui.ribbon).toBe("Outline Flashcards: Review all notes");
+		expect(probe.ui.commands).toEqual(["Review all notes", "Review cards in this note", "Resume review", "Stop review", "Clean up unused records"]);
+		expect(probe.ui.settings.map((s) => s.name)).toHaveLength(OLD_SETTING_NAMES.length);
+		for (const s of probe.ui.settings) {
+			expect(`${s.name} ${s.desc ?? ""}`).not.toMatch(JAPANESE);
+		}
+		expect(probe.ui.settings.find((s) => s.heading)?.name).toBe("Advanced settings");
+		expect(probe.notices).toHaveLength(1);
+		expect(probe.notices[0]).toMatch(/^Outline Flashcards: Optimized the weights \(prediction error \d\.\d{3} → \d\.\d{3}\)$/);
+	});
 });

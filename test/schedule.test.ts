@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { JA } from "../src/i18n";
 import { parseData, syntaxOf } from "../src/data";
 import { parseCards } from "../src/parser";
 import { logEntry, logLine } from "../src/review-log";
@@ -66,13 +67,13 @@ describe("review (FSRS, default parameters)", () => {
 		const s = fromSm2({ due: NOW + 3 * DAY, interval: 1, ease: 2.5, reps: 1, lapses: 0 });
 		expect(s.last_review!).toBeGreaterThan(NOW);
 		expect(review(s, "good", NOW).due).toBeGreaterThan(NOW);
-		expect(GRADES.map((g) => previewLabel(s, g, NOW))).toHaveLength(4);
+		expect(GRADES.map((g) => previewLabel(s, g, NOW, JA))).toHaveLength(4);
 	});
 
 	it("labels buttons in minutes for steps and days after", () => {
-		expect(GRADES.map((g) => previewLabel(undefined, g, NOW)).slice(0, 3)).toEqual(["1分", "6分", "10分"]);
+		expect(GRADES.map((g) => previewLabel(undefined, g, NOW, JA)).slice(0, 3)).toEqual(["1分", "6分", "10分"]);
 		const base = fromSm2({ due: NOW, interval: 10, ease: 2.5, reps: 3, lapses: 0 });
-		expect(previewLabel(base, "good", NOW)).toMatch(/^\d+日$/);
+		expect(previewLabel(base, "good", NOW, JA)).toMatch(/^\d+日$/);
 	});
 });
 

@@ -3,6 +3,7 @@
 import { type Card, type RecordKey, normalizeQuestion } from "./parser";
 import { type States, stateOf } from "./records";
 import { tagMatches } from "./filter";
+import type { Messages } from "./i18n";
 import { GRADES, type Grade, isShortTerm } from "./schedule";
 
 /**
@@ -104,13 +105,13 @@ export type ReviewScope =
 	| { kind: "all"; tags: readonly string[] }
 	| { kind: "note"; basename: string };
 
-/** Header title once no card is left: the note's name, the tag filter, or 全ノート. */
-export function deckTitle(reviewScope: ReviewScope): string {
+/** Header title once no card is left: the note's name, the tag filter, or "all notes". */
+export function deckTitle(reviewScope: ReviewScope, m: Messages): string {
 	switch (reviewScope.kind) {
 		case "note":
 			return reviewScope.basename;
 		case "all":
-			return reviewScope.tags.length > 0 ? reviewScope.tags.join("、") : "全ノート";
+			return reviewScope.tags.length > 0 ? reviewScope.tags.join(m.tagSeparator) : m.allNotesTitle;
 		default: {
 			const _exhaustive: never = reviewScope;
 			return _exhaustive;
@@ -120,7 +121,7 @@ export function deckTitle(reviewScope: ReviewScope): string {
 
 /**
  * A review in progress. It outlives the modal: the pencil closes the modal to
- * edit the note, and the same session reopens on 復習に戻る.
+ * edit the note, and the same session reopens on "Back to review".
  */
 export type ReviewSession = {
 	/** queue[0] is the current card. */
@@ -199,7 +200,7 @@ export function revertGrade(session: ReviewSession, data: ReviewData): ReviewChe
 
 /**
  * Header label for the card on screen: the note's tags, each cut to its last
- * segment (資料/語学 → 語学), deduplicated, joined with ", ". When review-all
+ * segment (work/english → english), deduplicated, joined with ", ". When review-all
  * has target tags, only the note's tags matching them count (a/b matches a).
  * With no tag left, the note's name.
  */

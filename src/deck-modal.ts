@@ -1,7 +1,8 @@
-// 全ノートを復習 first step: choose すべて or one tag. Tapping a row starts it.
+// "Review all notes" first step: choose All or one tag. Tapping a row starts it.
 // Nested tags start collapsed; the chevron opens them without starting a review.
 import { App, Modal, Platform, setIcon } from "obsidian";
 import { type DeckRow, parentTags, visibleDeckRows } from "./decks";
+import type { Messages } from "./i18n";
 
 export type DeckChoice = { row: DeckRow; due: number };
 
@@ -11,6 +12,7 @@ export class DeckModal extends Modal {
 
 	constructor(
 		app: App,
+		private readonly m: Messages,
 		private readonly rows: readonly DeckChoice[],
 		expanded: readonly string[],
 		private readonly onPick: (row: DeckRow) => void,
@@ -24,7 +26,7 @@ export class DeckModal extends Modal {
 		this.modalEl.addClass("outline-flashcards-deck-modal");
 		this.containerEl.addClass("outline-flashcards-deck-overlay");
 		if (Platform.isPhone) this.containerEl.addClass("outline-flashcards-phone");
-		this.titleEl.setText("復習するタグ");
+		this.titleEl.setText(this.m.deckTitle);
 		this.render();
 	}
 
@@ -48,8 +50,8 @@ export class DeckModal extends Modal {
 
 		if (parents.length > 0) {
 			const bar = this.contentEl.createDiv({ cls: "outline-flashcards-deck-toolbar" });
-			const openAll = bar.createEl("button", { text: "すべて開く", cls: "outline-flashcards-deck-tool", attr: { type: "button" } });
-			const closeAll = bar.createEl("button", { text: "すべて閉じる", cls: "outline-flashcards-deck-tool", attr: { type: "button" } });
+			const openAll = bar.createEl("button", { text: this.m.deckOpenAll, cls: "outline-flashcards-deck-tool", attr: { type: "button" } });
+			const closeAll = bar.createEl("button", { text: this.m.deckCloseAll, cls: "outline-flashcards-deck-tool", attr: { type: "button" } });
 			openAll.addEventListener("click", () => {
 				this.expanded = new Set(parents);
 				this.persist();
@@ -83,7 +85,7 @@ export class DeckModal extends Modal {
 		if (choice.due === 0) card.addClass("is-empty");
 		const text = card.createDiv({ cls: "outline-flashcards-deck-all-text" });
 		text.createDiv({ cls: "outline-flashcards-deck-all-name", text: choice.row.name });
-		text.createDiv({ cls: "outline-flashcards-deck-all-hint", text: "今日復習するカードすべて" });
+		text.createDiv({ cls: "outline-flashcards-deck-all-hint", text: this.m.deckAllHint });
 		this.addCount(card, choice.due, choice.row.cards.length);
 		card.addEventListener("click", () => this.pick(choice.row));
 	}
@@ -98,7 +100,7 @@ export class DeckModal extends Modal {
 			const open = this.expanded.has(row.tag!);
 			const toggle = item.createEl("button", {
 				cls: "clickable-icon outline-flashcards-deck-toggle",
-				attr: { "aria-label": open ? "閉じる" : "開く", "aria-expanded": open ? "true" : "false" },
+				attr: { "aria-label": open ? this.m.deckClose : this.m.deckOpen, "aria-expanded": open ? "true" : "false" },
 			});
 			setIcon(toggle, open ? "chevron-down" : "chevron-right");
 			toggle.addEventListener("click", (event) => {
@@ -120,7 +122,7 @@ export class DeckModal extends Modal {
 	}
 
 	private addCount(el: HTMLElement, due: number, total: number) {
-		const count = el.createSpan({ cls: "outline-flashcards-deck-count", attr: { "aria-label": `復習待ち ${due} / 全体 ${total}` } });
+		const count = el.createSpan({ cls: "outline-flashcards-deck-count", attr: { "aria-label": this.m.deckCountLabel(due, total) } });
 		count.createSpan({ cls: "outline-flashcards-deck-due", text: String(due) });
 		count.createSpan({ text: ` / ${total}` });
 	}

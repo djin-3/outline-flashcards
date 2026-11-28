@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { JA } from "../src/i18n";
 import { type Card, parseCards } from "../src/parser";
 import { captureCheckpoint, commitGrade, deckLabel, deckTitle, keyAction, keysOf, noteCaption, refreshQueue, relocate, revertGrade, sessionProgress, type ReviewSession } from "../src/session";
 import { stateOf, type States, withReview } from "../src/records";
@@ -155,15 +156,15 @@ describe("keyAction", () => {
 
 describe("deckTitle", () => {
 	it("uses the note basename for a single-note review", () => {
-		expect(deckTitle({ kind: "note", basename: "Sample note B" })).toBe("Sample note B");
+		expect(deckTitle({ kind: "note", basename: "Sample note B" }, JA)).toBe("Sample note B");
 	});
 
 	it("uses 全ノート when reviewing all notes with no tag filter", () => {
-		expect(deckTitle({ kind: "all", tags: [] })).toBe("全ノート");
+		expect(deckTitle({ kind: "all", tags: [] }, JA)).toBe("全ノート");
 	});
 
 	it("joins the tag filter for an all-notes review", () => {
-		expect(deckTitle({ kind: "all", tags: ["資料", "言語"] })).toBe("資料、言語");
+		expect(deckTitle({ kind: "all", tags: ["資料", "言語"] }, JA)).toBe("資料、言語");
 	});
 });
 

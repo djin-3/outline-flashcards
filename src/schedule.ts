@@ -1,5 +1,6 @@
 // FSRS scheduling (ts-fsrs, default parameters) and the queue builder. No Obsidian imports.
 import { type Card as FsrsCard, Rating, State, createEmptyCard, fsrs, generatorParameters } from "ts-fsrs";
+import type { Messages } from "./i18n";
 import type { Card } from "./parser";
 import { type States, stateOf } from "./records";
 
@@ -118,24 +119,24 @@ export function isShortTerm(s: ReviewState): boolean {
 	return s.state === State.Learning || s.state === State.Relearning;
 }
 
-/** Short label for a grade button, e.g. "1分", "10分", "3日", "2か月". */
-export function previewLabel(prev: ReviewState | undefined, grade: Grade, now: number, weights?: readonly number[]): string {
+/** Short label for a grade button: "1m", "10m", "3d", "2mo" in English; "1分", "10分", "3日", "2か月" in Japanese. */
+export function previewLabel(prev: ReviewState | undefined, grade: Grade, now: number, m: Messages, weights?: readonly number[]): string {
 	const next = review(prev, grade, now, weights);
 	if (isShortTerm(next)) {
 		const minutes = Math.max(1, Math.round((next.due - now) / MINUTE));
-		return minutes < 60 ? `${minutes}分` : `${Math.round(minutes / 60)}時間`;
+		return minutes < 60 ? m.minutes(minutes) : m.hours(Math.round(minutes / 60));
 	}
 	const days = next.scheduled_days;
-	if (days < 100) return `${days}日`;
-	if (days < 365) return `${Math.round(days / 30)}か月`;
-	return `${Math.round((days / 365) * 10) / 10}年`;
+	if (days < 100) return m.days(days);
+	if (days < 365) return m.months(Math.round(days / 30));
+	return m.years(Math.round((days / 365) * 10) / 10);
 }
 
 /**
  * SM-2 record (0.1–0.5) to FSRS, deterministic:
  * - interval ≥ 1 day: Review state, stability = interval (at 90% retention FSRS's
  *   interval equals stability), last review = due − interval.
- * - interval 0 (was rated もう一回): Learning, or Relearning if it had lapses;
+ * - interval 0 (was rated Again): Learning, or Relearning if it had lapses;
  *   stability = FSRS's initial stability for Again, last review = due − 10 min.
  * - difficulty from ease, linear: 2.5 (start) → 5, 1.3 (floor) → 10, clamped to [1, 10].
  * - due, reps and lapses are kept.

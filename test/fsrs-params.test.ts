@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { JA } from "../src/i18n";
 import { parseData } from "../src/data";
 import { type AutoRecord, type FsrsParams, NO_PARAMS, applyParams, describeAuto, describeParams, parseAutoRecord, parseFsrsParams, parseFsrsSaved, swapParams, withAuto } from "../src/fsrs-params";
 import { DEFAULT_WEIGHTS, fromSm2, isDefaultWeights, previewLabel, review } from "../src/schedule";
@@ -30,8 +31,8 @@ describe("parseFsrsParams", () => {
 
 describe("describeParams", () => {
 	it("says defaults, or when and from how many reviews the weights were trained", () => {
-		expect(describeParams(null, () => "x")).toBe("既定の係数を使っています。");
-		expect(describeParams(params(0.1, 5), (ms) => `day${ms}`)).toBe("最適化した係数（FSRS-6）を使っています。day5 に、学習に使った復習 500 件から計算しました。");
+		expect(describeParams(null, () => "x", JA)).toBe("既定の係数を使っています。");
+		expect(describeParams(params(0.1, 5), (ms) => `day${ms}`, JA)).toBe("最適化した係数（FSRS-6）を使っています。day5 に、学習に使った復習 500 件から計算しました。");
 	});
 });
 
@@ -55,10 +56,10 @@ describe("the last automatic check", () => {
 
 	it("says what happened, or why nothing has yet", () => {
 		const day = (ms: number) => `day${ms}`;
-		expect(describeAuto(null, false, day)).toBe("自動の最適化はオフです。");
-		expect(describeAuto(record(), false, day)).toBe("自動の最適化はオフです。");
-		expect(describeAuto(null, true, day)).toContain("100 件");
-		expect(describeAuto(record(), true, day)).toBe("最後の確認は day9。見送りました。");
+		expect(describeAuto(null, false, day, JA)).toBe("自動の最適化はオフです。");
+		expect(describeAuto(record(), false, day, JA)).toBe("自動の最適化はオフです。");
+		expect(describeAuto(null, true, day, JA)).toContain("100 件");
+		expect(describeAuto(record(), true, day, JA)).toBe("最後の確認は day9。見送りました。");
 	});
 });
 
@@ -122,7 +123,7 @@ describe("scheduling with weights", () => {
 		const s = review(prev, "good", now, slower);
 		expect(s.stability).toBeLessThan(d.stability);
 		expect(s.scheduled_days).toBeLessThanOrEqual(d.scheduled_days);
-		expect(previewLabel(prev, "good", now, slower)).not.toBe(previewLabel(prev, "good", now));
+		expect(previewLabel(prev, "good", now, JA, slower)).not.toBe(previewLabel(prev, "good", now, JA));
 	});
 
 	it("never changes a record that was not rated", () => {

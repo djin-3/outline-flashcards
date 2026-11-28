@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { JA } from "../src/i18n";
 import { FIRST_MIN_ENTRIES, type FoldScore, MIN_TEST_ITEMS, RECHECK_MS, autoDue, describeJudgement, foldRanges, judge } from "../src/auto-optimize";
 import type { AutoRecord } from "../src/fsrs-params";
 
@@ -126,12 +127,12 @@ describe("judge: keep new weights only when they beat both the weights in use an
 
 describe("describeJudgement", () => {
 	it("gives the numbers the decision rested on", () => {
-		const text = describeJudgement(judge([fold(0.38), fold(0.39), fold(0.38)]));
+		const text = describeJudgement(judge([fold(0.38), fold(0.39), fold(0.38)]), JA);
 		expect(text).toContain("採用しました");
 		expect(text).toContain("450 件");
 		expect(text).toContain("0.400");
 		expect(text).toContain("0.383");
 		expect(text).toContain("3/3");
-		expect(describeJudgement(judge([fold(0.3), fold(0.3), fold(0.43)]))).toContain("2/3");
+		expect(describeJudgement(judge([fold(0.3), fold(0.3), fold(0.43)]), JA)).toContain("2/3");
 	});
 });

@@ -8,6 +8,7 @@
 // runs, and released again afterwards. The JS loader is imported lazily too,
 // so plugin startup does not touch either.
 import { type FoldScore, type Judgement, MAX_ENTRIES, MAX_ITEMS, foldRanges, judge } from "./auto-optimize";
+import type { Messages } from "./i18n";
 import { capReviewLog } from "./log-trim";
 import { FSRS6_WEIGHT_COUNT, FSRS_MODEL, MIN_ITEMS } from "./fsrs-params";
 import { parseReviewLog, trainingCsv } from "./review-log";
@@ -51,7 +52,7 @@ export type LogStats = {
 const round4 = (x: number) => Math.round(x * 10_000) / 10_000;
 
 /** Reads, compiles and starts the wasm, runs `use`, then releases it. Each step tags its own failure. */
-async function withBinding<T>(readWasm: () => Promise<ArrayBuffer>, use: (stage: (s: Stage) => void, binding: Binding) => T | Promise<T>): Promise<T> {
+async function withBinding<T>(readWasm: () => Promise<ArrayBuffer>, m: Messages, use: (stage: (s: Stage) => void, binding: Binding) => T | Promise<T>): Promise<T> {
 	let stage: Stage = "read";
 	const at = (s: Stage) => void (stage = s);
 	let instance: { dispose(): Promise<void> } | null = null;
@@ -60,7 +61,7 @@ async function withBinding<T>(readWasm: () => Promise<ArrayBuffer>, use: (stage:
 		const head = new Uint8Array(bytes, 0, Math.min(4, bytes.byteLength));
 		if (bytes.byteLength < 1024 || head[0] !== 0x00 || head[1] !== 0x61 || head[2] !== 0x73 || head[3] !== 0x6d) {
 			const hex = Array.from(head, (b) => b.toString(16).padStart(2, "0")).join(" ");
-			throw new Error(`埋め込みの wasm が wasm ファイルではありません（${bytes.byteLength} バイト、先頭 ${hex || "なし"}）。main.js が壊れているか、途中までしか届いていない可能性があります`);
+			throw new Error(m.notWasm(bytes.byteLength, hex));
 		}
 		at("compile");
 		const module = await WebAssembly.compile(bytes);
@@ -95,6 +96,8 @@ export type AutoResult =
 export type AutoInput = {
 	logText: string;
 	readWasm: () => Promise<ArrayBuffer>;
+	/** Texts for the one failure that reaches the settings screen. */
+	messages: Messages;
 	/** IANA name (Asia/Tokyo). Used for local midnight; falls back to `offsetMinutes` if the name is unknown. */
 	timeZone: string;
 	/** Fixed offset east of UTC, in minutes (JST = 540). */
@@ -152,7 +155,7 @@ export async function autoOptimize(input: AutoInput): Promise<AutoResult> {
 
 	const bytes = new TextEncoder().encode(csv.csv);
 	const pause = input.yieldToUi ?? (() => Promise.resolve());
-	return withBinding(input.readWasm, async (at, binding) => {
+	return withBinding(input.readWasm, input.messages, async (at, binding) => {
 		at("convert");
 		// nextDayStartsAt 0: the scheduler counts days from local midnight.
 		let all: Item[];

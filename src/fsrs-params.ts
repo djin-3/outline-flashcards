@@ -1,4 +1,5 @@
 // Saved FSRS weights and their undo slot. No Obsidian imports.
+import type { Messages } from "./i18n";
 //
 // The model version is saved with the weights so a later FSRS-7 set can sit
 // beside FSRS-6 without being read as one. Today only FSRS-6 (21 numbers) is
@@ -89,14 +90,14 @@ export function withAuto(saved: FsrsSaved, auto: AutoRecord): FsrsSaved {
 }
 
 /** One line for the settings tab: which weights are in use. `date` formats epoch ms as a local day. */
-export function describeParams(params: FsrsParams | null, date: (ms: number) => string): string {
-	if (params === null) return "既定の係数を使っています。";
-	return `最適化した係数（${params.model}）を使っています。${date(params.at)} に、学習に使った復習 ${params.items} 件から計算しました。`;
+export function describeParams(params: FsrsParams | null, date: (ms: number) => string, m: Messages): string {
+	if (params === null) return m.paramsDefault;
+	return m.paramsOptimized(params.model, date(params.at), params.items);
 }
 
 /** The second settings line: what the last automatic check did, or why none has run yet. */
-export function describeAuto(auto: AutoRecord | null, enabled: boolean, date: (ms: number) => string): string {
-	if (!enabled) return "自動の最適化はオフです。";
-	if (auto === null) return "まだ確認していません。復習が 100 件たまったあと、復習を終えてしばらくすると自動で確認します。";
-	return `最後の確認は ${date(auto.at)}。${auto.detail}`;
+export function describeAuto(auto: AutoRecord | null, enabled: boolean, date: (ms: number) => string, m: Messages): string {
+	if (!enabled) return m.autoOff;
+	if (auto === null) return m.autoNotYet;
+	return m.autoLast(date(auto.at), auto.detail);
 }

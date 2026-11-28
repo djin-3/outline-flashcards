@@ -21,20 +21,34 @@ const compile = WebAssembly.compile.bind(WebAssembly);
 WebAssembly.compile = (bytes) => (seen.compiles++, compile(bytes));
 
 const notices = [];
-class FakeEl { empty() {} createEl() { return new FakeEl(); } createDiv() { return new FakeEl(); } createSpan() { return new FakeEl(); } addEventListener() {} addClass() {} setText() {} }
+// Anything a plugin calls on a UI component: chainable, and it ends nowhere.
+const chain = () => new Proxy(function () {}, { get: (_t, key) => (key === "then" ? undefined : chain()), apply: () => chain() });
+const seen_ui = { ribbon: null, commands: [], settings: [] };
+class FakeSetting {
+	constructor() { this.entry = { name: null, desc: null, heading: false }; seen_ui.settings.push(this.entry); }
+	setName(n) { this.entry.name = n; return this; }
+	setDesc(d) { this.entry.desc = d; return this; }
+	setHeading() { this.entry.heading = true; return this; }
+	addText(cb) { cb(chain()); return this; } addTextArea(cb) { cb(chain()); return this; } addToggle(cb) { cb(chain()); return this; } addButton(cb) { cb(chain()); return this; }
+}
+let settingTab = null;
+class FakeEl { empty() {} hide() {} setAttribute() {} createEl() { return new FakeEl(); } createDiv() { return new FakeEl(); } createSpan() { return new FakeEl(); } addEventListener() {} addClass() {} setText() {} }
 class Plugin {
 	constructor(app, manifest) { this.app = app; this.manifest = manifest; }
 	async loadData() { return null; }
 	async saveData(d) { this._saved = JSON.parse(JSON.stringify(d)); }
-	addRibbonIcon() { return new FakeEl(); } addCommand() {} addSettingTab() {} registerEditorExtension() {} register() {} registerEvent() {} registerInterval() {}
+	addRibbonIcon(_icon, title) { seen_ui.ribbon = title; return new FakeEl(); } addCommand(c) { seen_ui.commands.push(c.name); } addSettingTab(tab) { settingTab = tab; } registerEditorExtension() {} register() {} registerEvent() {} registerInterval() {}
 }
 class Notice { constructor(m) { notices.push(m); } }
 global.window = globalThis;
 Object.defineProperty(globalThis, "navigator", { value: { userAgent: "node-probe" }, configurable: true });
 const stub = {
-	Plugin, Modal: class {}, Notice, PluginSettingTab: class {}, Setting: class {}, App: class {}, MarkdownView: class {}, TFile: class {}, TAbstractFile: class {},
+	Plugin, Modal: class {}, Notice, PluginSettingTab: class { constructor(app, plugin) { this.app = app; this.plugin = plugin; this.containerEl = new FakeEl(); } }, Setting: FakeSetting, App: class {}, MarkdownView: class {}, TFile: class {}, TAbstractFile: class {},
 	Component: class {}, MarkdownRenderer: { render() {} }, setIcon() {}, debounce: (fn) => fn, normalizePath: (p) => p.replace(/\/+/g, "/"), getAllTags: () => [],
 	Platform: { isMobile: false, isIosApp: false, isAndroidApp: false, isPhone: false },
+	// Obsidian 1.8+ has getLanguage(); older versions only have moment.locale(). PROBE_OLD_OBSIDIAN=1 plays the old one.
+	...(process.env.PROBE_OLD_OBSIDIAN ? {} : { getLanguage: () => process.env.PROBE_LANGUAGE ?? "en" }),
+	moment: { locale: () => process.env.PROBE_LANGUAGE ?? "en" },
 };
 const origLoad = Module._load;
 Module._load = function (request, ...rest) {
@@ -70,6 +84,8 @@ const manifest = { ...JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, "manifest
 	await plugin.autoOptimizeIfDue();
 	out.optimizeMs = ms();
 	out.afterRun = { ...seen };
+	settingTab.display();
+	out.ui = seen_ui;
 	out.auto = plugin.data.fsrs.auto;
 	out.weights = plugin.data.fsrs.current?.weights ?? null;
 	out.notices = notices;

@@ -1,6 +1,7 @@
 // When to optimize the FSRS weights by themselves, and whether to keep the result.
 // Pure: no Obsidian, no wasm. The optimizer feeds numbers in and acts on the answer.
 import type { AutoRecord } from "./fsrs-params";
+import type { Messages } from "./i18n";
 
 const DAY = 86_400_000;
 
@@ -99,25 +100,18 @@ export function judge(scores: readonly FoldScore[]): Judgement {
 	return { ...base, adopt: true, why: "better" };
 }
 
-const f3 = (x: number) => x.toFixed(3);
-
-/** One Japanese sentence about a judged check, for the settings tab. */
-export function describeJudgement(j: Judgement): string {
-	const against = j.baselineIs === "current" ? "今の係数" : "既定の係数";
-	const numbers = `未学習の ${j.testItems} 件で、予測のはずれ（log loss、小さいほど良い）は ${against} ${f3(j.baseline)}、新しい係数 ${f3(j.candidate)}`;
+/** One sentence about a judged check, for the settings tab. */
+export function describeJudgement(j: Judgement, m: Messages): string {
+	const against = j.baselineIs === "current" ? m.judgeCurrent : m.judgeDefaults;
+	const numbers = m.judgeNumbers(j.testItems, against, j.baseline, j.candidate);
 	switch (j.why) {
 		case "better":
-			return `採用しました。${numbers}（${j.wins}/${j.folds} 回で改善）。`;
+			return m.judgeBetter(numbers, j.wins, j.folds);
 		case "no-gain":
-			return `見送りました。${numbers}で、差が小さいためです。`;
+			return m.judgeNoGain(numbers);
 		case "unstable":
-			return `見送りました。${numbers}ですが、改善したのは ${j.wins}/${j.folds} 回だけでした。`;
+			return m.judgeUnstable(numbers, j.wins, j.folds);
 		case "few-test":
-			return "見送りました。比べられる復習がまだ少ないためです。";
+			return m.judgeFewTest;
 	}
-}
-
-/** The saved record of a check that stopped before judging because there were too few items. */
-export function tooFewDetail(items: number): string {
-	return `見送りました。学習に使える復習が ${items} 件で、まだ少ないため既定の係数のままです。`;
 }

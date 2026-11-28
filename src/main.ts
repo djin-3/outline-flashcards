@@ -10,8 +10,10 @@ import {
 	TAbstractFile,
 	TFile,
 	debounce,
-	normalizePath,
 	getAllTags,
+	getLanguage,
+	moment,
+	normalizePath,
 } from "obsidian";
 import { CardIndex } from "./card-index";
 import { DEFAULT_SETTINGS, PluginData, isValidMarker, parseData, syntaxOf } from "./data";
@@ -21,7 +23,8 @@ import { migrateLegacy, moveLegacyKeys, stateOf, unusedKeys, withReview } from "
 import { DeckModal } from "./deck-modal";
 import { type DeckRow, deckRows } from "./decks";
 import { flash, flashField } from "./flash";
-import { FIRST_MIN_ENTRIES, autoDue, describeJudgement, tooFewDetail } from "./auto-optimize";
+import { type Messages, type WhyKey, languageOf, messagesFor } from "./i18n";
+import { FIRST_MIN_ENTRIES, autoDue, describeJudgement } from "./auto-optimize";
 import { type AutoRecord, FSRS_MODEL, applyParams, describeAuto, describeParams, swapParams, withAuto } from "./fsrs-params";
 import { ERROR_LOG_FILE, trimDue, trimErrorLog, trimReviewLog } from "./log-trim";
 import { readEmbeddedWasm } from "./embedded-wasm";
@@ -50,9 +53,16 @@ function randomBlockId(): BlockId {
 	return id;
 }
 
+/** Obsidian's interface language. getLanguage() exists from Obsidian 1.8; before that, moment's locale follows it. */
+function obsidianLanguage(): string {
+	return typeof getLanguage === "function" ? getLanguage() : moment.locale();
+}
+
 export default class OutlineFlashcards extends Plugin {
 	data: PluginData = parseData(null);
 	index!: CardIndex;
+	/** Texts in Obsidian's language (Japanese or English), picked once at load. */
+	m!: Messages;
 	private badge: HTMLElement | null = null;
 	/** The open review, if any; it hears about note changes. */
 	private activeReview: ReviewModal | null = null;
@@ -63,22 +73,23 @@ export default class OutlineFlashcards extends Plugin {
 
 	async onload() {
 		this.data = parseData(await this.loadData());
-		this.index = new CardIndex(this.app.vault, () => syntaxOf(this.data.settings), (message) => new Notice(message));
+		this.m = messagesFor(languageOf(obsidianLanguage()));
+		this.index = new CardIndex(this.app.vault, () => syntaxOf(this.data.settings), (warning) => new Notice(this.m.indexWarning(warning)));
 		this.registerEditorExtension(flashField);
 
-		const ribbon = this.addRibbonIcon("layers", "Outline Flashcards: 全ノートを復習", () => {
+		const ribbon = this.addRibbonIcon("layers", this.m.ribbon, () => {
 			void this.chooseDeck();
 		});
 		this.badge = ribbon.createSpan({ cls: "outline-flashcards-badge" });
 
 		this.addCommand({
 			id: "review-all",
-			name: "全ノートを復習",
+			name: this.m.cmdReviewAll,
 			callback: () => void this.chooseDeck(),
 		});
 		this.addCommand({
 			id: "review-current-note",
-			name: "このノートのカードを復習",
+			name: this.m.cmdReviewNote,
 			checkCallback: (checking) => {
 				const file = this.app.workspace.getActiveFile();
 				if (file?.extension !== "md") return false;
@@ -88,7 +99,7 @@ export default class OutlineFlashcards extends Plugin {
 		});
 		this.addCommand({
 			id: "resume-review",
-			name: "復習を再開",
+			name: this.m.cmdResume,
 			checkCallback: (checking) => {
 				if (!this.paused) return false;
 				if (!checking) void this.resumeReview();
@@ -97,7 +108,7 @@ export default class OutlineFlashcards extends Plugin {
 		});
 		this.addCommand({
 			id: "stop-review",
-			name: "復習をやめる",
+			name: this.m.cmdStop,
 			checkCallback: (checking) => {
 				if (!this.paused) return false;
 				if (!checking) this.stopPaused();
@@ -106,7 +117,7 @@ export default class OutlineFlashcards extends Plugin {
 		});
 		this.addCommand({
 			id: "clean-unused-records",
-			name: "使われていない記録を掃除",
+			name: this.m.cmdClean,
 			callback: () => void this.cleanUnusedRecords(),
 		});
 		this.addSettingTab(new SettingsTab(this.app, this));
@@ -196,7 +207,7 @@ export default class OutlineFlashcards extends Plugin {
 		return Math.max(0, this.data.settings.newPerDay - used);
 	}
 
-	/** 全ノートを復習: pick すべて or one tag first. */
+	/** "Review all notes": pick All or one tag first. */
 	async chooseDeck() {
 		await this.index.ready();
 		const byPath = new Map<string, Card[]>();
@@ -208,12 +219,13 @@ export default class OutlineFlashcards extends Plugin {
 		const notes = [...byPath].map(([path, cards]) => ({ tags: this.noteTags(path), cards }));
 		const now = Date.now();
 		const limit = this.newRemaining(now);
-		const rows = deckRows(notes, this.data.settings.tags).map((row) => {
+		const rows = deckRows(notes, this.data.settings.tags, this.m.deckAllName).map((row) => {
 			const q = buildQueue(row.cards, this.data.states, now, limit);
 			return { row, due: q.due.length + q.fresh.length };
 		});
 		new DeckModal(
 			this.app,
+			this.m,
 			rows,
 			this.data.expandedDecks,
 			(row) => this.startDeck(row),
@@ -229,7 +241,7 @@ export default class OutlineFlashcards extends Plugin {
 		this.startSession(row.cards, { kind: "all", tags });
 	}
 
-	/** このノートのカードを復習: starts at once, no filters. */
+	/** "Review cards in this note": starts at once, no filters. */
 	async startReview(file: TFile) {
 		this.startSession(await this.noteCards(file), { kind: "note", basename: file.basename });
 	}
@@ -238,7 +250,7 @@ export default class OutlineFlashcards extends Plugin {
 		const now = Date.now();
 		const queue = buildQueue(pool, this.data.states, now, this.newRemaining(now));
 		if (queue.due.length + queue.fresh.length === 0) {
-			new Notice("今日復習するカードはありません");
+			new Notice(this.m.noCardsToday);
 			return;
 		}
 		this.stopPaused();
@@ -268,7 +280,7 @@ export default class OutlineFlashcards extends Plugin {
 	/**
 	 * The pencil: keeps the session in memory, closes the modal, and opens the
 	 * current card's line in the normal editor. A floating bar offers
-	 * 復習に戻る / 復習をやめる until one is chosen.
+	 * "Back to review" / "Stop review" until one is chosen.
 	 */
 	async pauseReview(modal: ReviewModal) {
 		const card = modal.session.queue[0];
@@ -278,7 +290,7 @@ export default class OutlineFlashcards extends Plugin {
 		this.showPausedBar();
 		const file = this.app.vault.getAbstractFileByPath(card.path);
 		if (!(file instanceof TFile)) {
-			new Notice(`Outline Flashcards: ${card.path} が見つかりません`);
+			new Notice(this.m.noteNotFound(card.path));
 			return;
 		}
 		const leaf = this.app.workspace.getLeaf(false);
@@ -310,7 +322,7 @@ export default class OutlineFlashcards extends Plugin {
 		}
 		this.stopPaused();
 		if (session.queue.length === 0) {
-			new Notice("Outline Flashcards: 残りのカードはありません");
+			new Notice(this.m.noCardsLeft);
 			return;
 		}
 		this.activeReview?.close();
@@ -344,8 +356,8 @@ export default class OutlineFlashcards extends Plugin {
 	private showPausedBar() {
 		this.pausedBar?.remove();
 		const bar = document.body.createDiv({ cls: "outline-flashcards-paused-bar" });
-		bar.createEl("button", { text: "復習に戻る", cls: "mod-cta" }).addEventListener("click", () => void this.resumeReview());
-		bar.createEl("button", { text: "復習をやめる" }).addEventListener("click", () => this.stopPaused());
+		bar.createEl("button", { text: this.m.backToReview, cls: "mod-cta" }).addEventListener("click", () => void this.resumeReview());
+		bar.createEl("button", { text: this.m.stopReview }).addEventListener("click", () => this.stopPaused());
 		this.pausedBar = bar;
 	}
 
@@ -364,7 +376,7 @@ export default class OutlineFlashcards extends Plugin {
 		if (card.blockId === null) {
 			const r = await this.assignBlockId(card);
 			if (r.kind === "failed") {
-				new Notice(`Outline Flashcards: ${r.why}ので評価を保存しませんでした（${card.path}「${card.question}」）`);
+				new Notice(this.m.ratingNotSaved(this.m.why[r.why], card.path, card.question));
 				return null;
 			}
 			rated = r.card;
@@ -402,7 +414,7 @@ export default class OutlineFlashcards extends Plugin {
 			});
 		} catch (error) {
 			console.error(`Outline Flashcards: failed to append to ${path}`, error);
-			new Notice("Outline Flashcards: 復習ログを書けませんでした（評価は保存済み）");
+			new Notice(this.m.logWriteFailed);
 		}
 	}
 
@@ -421,7 +433,7 @@ export default class OutlineFlashcards extends Plugin {
 			});
 		} catch (error) {
 			console.error(`Outline Flashcards: failed to trim ${path}`, error);
-			new Notice("Outline Flashcards: 復習ログの取り消しに失敗しました（記録は戻しています）");
+			new Notice(this.m.logUndoFailed);
 		}
 	}
 
@@ -571,6 +583,7 @@ export default class OutlineFlashcards extends Plugin {
 			const result = await autoOptimize({
 				logText,
 				readWasm: readEmbeddedWasm,
+				messages: this.m,
 				timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 				offsetMinutes: -new Date().getTimezoneOffset(),
 				current: startedWith?.weights ?? null,
@@ -582,18 +595,18 @@ export default class OutlineFlashcards extends Plugin {
 			const now = Date.now();
 			if (result.kind === "judged" && result.judgement.adopt && result.weights !== null) {
 				const j = result.judgement;
-				const record: AutoRecord = { at: now, entries, outcome: "adopted", detail: describeJudgement(j) };
+				const record: AutoRecord = { at: now, entries, outcome: "adopted", detail: describeJudgement(j, this.m) };
 				this.data.fsrs = withAuto(applyParams(this.data.fsrs, { model: FSRS_MODEL, weights: result.weights, at: now, items: result.items }), record);
 				await this.save();
-				new Notice(`Outline Flashcards: 係数を最適化しました（予測のはずれ ${j.baseline.toFixed(3)} → ${j.candidate.toFixed(3)}）`);
+				new Notice(this.m.optimizedNotice(j.baseline, j.candidate));
 				return;
 			}
 			const detail =
 				result.kind === "judged"
 					? result.judgement.adopt
-						? "見送りました。全体で学習し直すと既定の係数と同じになったためです。"
-						: describeJudgement(result.judgement)
-					: tooFewDetail(result.kind === "too-few" ? result.items : 0);
+						? this.m.keptAfterRetrain
+						: describeJudgement(result.judgement, this.m)
+					: this.m.tooFewDetail(result.kind === "too-few" ? result.items : 0);
 			const outcome = result.kind === "judged" ? "kept" : "too-few";
 			this.data.fsrs = withAuto(this.data.fsrs, { at: now, entries, outcome, detail });
 			await this.save();
@@ -603,7 +616,7 @@ export default class OutlineFlashcards extends Plugin {
 			await this.appendErrorLine(this.optimizerErrorEntry(stage, error));
 			const reason = error instanceof OptimizerError ? error.reason : error instanceof Error ? error.message : String(error);
 			// `entries` is 0 when the log itself could not be read; the floor keeps that from counting as a doubling at once.
-			this.data.fsrs = withAuto(this.data.fsrs, { at: Date.now(), entries: Math.max(entries, FIRST_MIN_ENTRIES), outcome: "failed", detail: `失敗しました（${stage}）。次の確認まで待ちます。理由: ${reason.slice(0, 120)}` });
+			this.data.fsrs = withAuto(this.data.fsrs, { at: Date.now(), entries: Math.max(entries, FIRST_MIN_ENTRIES), outcome: "failed", detail: this.m.failedDetail(stage, reason.slice(0, 120)) });
 			await this.save();
 		}
 	}
@@ -645,18 +658,18 @@ export default class OutlineFlashcards extends Plugin {
 
 	/** Back to the default weights. The weights in use stay in the undo slot. */
 	async resetFsrs() {
-		const held = await this.holdAuto("既定に戻したため、復習の記録が倍になるか 1 か月たつまで、自動の確認は待ちます。");
+		const held = await this.holdAuto(this.m.heldAfterReset);
 		this.data.fsrs = withAuto(applyParams(this.data.fsrs, null), held);
 		await this.save();
-		new Notice("Outline Flashcards: 既定の係数に戻しました。「前の係数に戻す」で元に戻せます");
+		new Notice(this.m.resetNotice);
 	}
 
 	/** Swaps the weights in use with the previous ones (twice = back where it was). */
 	async swapFsrs() {
-		const held = await this.holdAuto("係数を入れ替えたため、復習の記録が倍になるか 1 か月たつまで、自動の確認は待ちます。");
+		const held = await this.holdAuto(this.m.heldAfterSwap);
 		this.data.fsrs = withAuto(swapParams(this.data.fsrs), held);
 		await this.save();
-		new Notice("Outline Flashcards: 前の係数に入れ替えました");
+		new Notice(this.m.swapNotice);
 	}
 
 	private pluginDir() {
@@ -667,7 +680,7 @@ export default class OutlineFlashcards extends Plugin {
 	 * Gives a card its block id (appended to its line) and moves any legacy
 	 * record onto it. The only write this plugin makes to notes.
 	 */
-	async assignBlockId(card: Card): Promise<{ kind: "ok"; card: Card } | { kind: "failed"; why: string }> {
+	async assignBlockId(card: Card): Promise<{ kind: "ok"; card: Card } | { kind: "failed"; why: WhyKey }> {
 		const r = await this.writeBlockId(card);
 		if (r.kind === "failed") return r;
 		const written = r.blockId;
@@ -683,14 +696,14 @@ export default class OutlineFlashcards extends Plugin {
 	 * Appends ` ^id` to the card's line with vault.process. Only that line end
 	 * changes. Returns the id, or why it could not be written.
 	 */
-	private async writeBlockId(card: Card): Promise<{ kind: "ok"; blockId: BlockId } | { kind: "failed"; why: string }> {
+	private async writeBlockId(card: Card): Promise<{ kind: "ok"; blockId: BlockId } | { kind: "failed"; why: WhyKey }> {
 		const seen: { content: string | null; error: unknown } = { content: null, error: null };
-		const fail = (why: string) => {
+		const fail = (why: WhyKey) => {
 			void this.logError({ where: "blockId", why, card, content: seen.content, error: seen.error });
 			return { kind: "failed" as const, why };
 		};
 		const file = this.app.vault.getAbstractFileByPath(card.path);
-		if (!(file instanceof TFile)) return fail("ノートが見つからない");
+		if (!(file instanceof TFile)) return fail("note-missing");
 		const taken = new Set<string>(this.index.cards().flatMap((c) => (c.blockId === null ? [] : [c.blockId])));
 		const outcome: { result: AppendResult | null } = { result: null };
 		try {
@@ -708,7 +721,7 @@ export default class OutlineFlashcards extends Plugin {
 			if (!(error instanceof NoWrite)) {
 				console.error(`Outline Flashcards: failed to write block id to ${card.path}`, error);
 				seen.error = error;
-				return fail("ノートに書き込めなかった");
+				return fail("write-failed");
 			}
 		}
 		const result = outcome.result;
@@ -717,10 +730,10 @@ export default class OutlineFlashcards extends Plugin {
 			case "existing":
 				return { kind: "ok", blockId: result.blockId };
 			case "ambiguous":
-				return fail("同じ問題文の行が複数あって特定できなかった");
+				return fail("ambiguous");
 			case "notFound":
 			case undefined:
-				return fail("カードの行が見つからなかった");
+				return fail("line-missing");
 			default: {
 				const _exhaustive: never = result;
 				return _exhaustive;
@@ -733,7 +746,7 @@ export default class OutlineFlashcards extends Plugin {
 			await this.saveData(this.data);
 		} catch (error) {
 			console.error("Outline Flashcards: failed to save data", error);
-			new Notice("Outline Flashcards: 復習記録を保存できませんでした");
+			new Notice(this.m.saveFailed);
 		}
 	}
 
@@ -757,15 +770,15 @@ export default class OutlineFlashcards extends Plugin {
 		await this.index.reload();
 		const keys = unusedKeys(this.data.states, this.index.everyCard());
 		if (keys.length === 0) {
-			new Notice("使われていない記録はありません");
+			new Notice(this.m.noUnusedRecords);
 			return;
 		}
-		new ConfirmModal(this.app, `どのノートにも対応するカードがない記録が ${keys.length} 件あります。消しますか？（元に戻せません）`, async () => {
+		new ConfirmModal(this.app, this.m, this.m.confirmClean(keys.length), async () => {
 			const states = { ...this.data.states };
 			for (const key of keys) delete states[key];
 			this.data.states = states;
 			await this.save();
-			new Notice(`${keys.length} 件の記録を消しました`);
+			new Notice(this.m.cleaned(keys.length));
 			this.requestBadgeRefresh();
 		}).open();
 	}
@@ -779,21 +792,21 @@ export default class OutlineFlashcards extends Plugin {
 		this.badge.setText(total > 0 ? String(total) : "");
 		this.badge.parentElement?.setAttribute(
 			"aria-label",
-			`Outline Flashcards: 全ノートを復習（期限 ${due.length} / 新規 ${fresh.length}）`,
+			this.m.badgeLabel(due.length, fresh.length),
 		);
 	}
 }
 
 class ConfirmModal extends Modal {
-	constructor(app: App, private readonly message: string, private readonly onConfirm: () => Promise<void>) {
+	constructor(app: App, private readonly m: Messages, private readonly message: string, private readonly onConfirm: () => Promise<void>) {
 		super(app);
 	}
 
 	onOpen() {
 		this.contentEl.createEl("p", { text: this.message });
 		const actions = this.contentEl.createDiv({ cls: "outline-flashcards-actions" });
-		actions.createEl("button", { text: "やめる" }).addEventListener("click", () => this.close());
-		const ok = actions.createEl("button", { text: "消す", cls: "mod-warning" });
+		actions.createEl("button", { text: this.m.cancel }).addEventListener("click", () => this.close());
+		const ok = actions.createEl("button", { text: this.m.delete, cls: "mod-warning" });
 		ok.addEventListener("click", () => {
 			this.close();
 			void this.onConfirm();
@@ -813,6 +826,7 @@ class SettingsTab extends PluginSettingTab {
 	display() {
 		const { containerEl } = this;
 		const settings = this.plugin.data.settings;
+		const m = this.plugin.m;
 		const update = async (change: () => void) => {
 			change();
 			await this.plugin.save();
@@ -822,8 +836,8 @@ class SettingsTab extends PluginSettingTab {
 		const reloadMarker = debounce(() => void this.plugin.index.reload().then(() => this.plugin.refreshBadge()), 1000, true);
 		containerEl.empty();
 		new Setting(containerEl)
-			.setName("カード記号")
-			.setDesc(`問題と答えを区切る記号。空白は使えない。既定 ${DEFAULT_SETTINGS.marker}。`)
+			.setName(m.markerName)
+			.setDesc(m.markerDesc(DEFAULT_SETTINGS.marker))
 			.addText((text) =>
 				text.setValue(settings.marker).onChange((value) => {
 					const marker = value.trim();
@@ -846,8 +860,8 @@ class SettingsTab extends PluginSettingTab {
 					}),
 				);
 		new Setting(containerEl)
-			.setName("1日の新規カード上限")
-			.setDesc(`1日に初めて出すカードの枚数。既定 ${DEFAULT_SETTINGS.newPerDay}。`)
+			.setName(m.newPerDayName)
+			.setDesc(m.newPerDayDesc(DEFAULT_SETTINGS.newPerDay))
 			.addText((text) =>
 				text.setValue(String(settings.newPerDay)).onChange((value) => {
 					const n = Number(value);
@@ -855,23 +869,23 @@ class SettingsTab extends PluginSettingTab {
 				}),
 			);
 		new Setting(containerEl)
-			.setName("ランダムに出す")
-			.setDesc("オンにすると、今日出すカードの順番だけを混ぜる。復習の間隔は変わらない。")
+			.setName(m.randomName)
+			.setDesc(m.randomDesc)
 			.addToggle((toggle) =>
 				toggle.setValue(settings.randomOrder).onChange((value) => void update(() => (settings.randomOrder = value))),
 			);
 		new Setting(containerEl)
-			.setName("対象タグ")
-			.setDesc("カンマ区切り。# はあってもなくてもよい。#flashcards は #flashcards/english にも一致。空なら全ノート。設定すると、全ノートを復習の選択画面にはこのタグとその下のタグだけが並び、「すべて」もこのタグのノートだけになる。「このノートのカードを復習」には効かない。")
+			.setName(m.tagsName)
+			.setDesc(m.tagsDesc)
 			.addText((text) =>
 				text
-					.setPlaceholder("flashcards, 英単語")
+					.setPlaceholder(m.tagsPlaceholder)
 					.setValue(settings.tags.join(", "))
 					.onChange((value) => void update(() => (settings.tags = parseTagList(value)))),
 			);
 		new Setting(containerEl)
-			.setName("除外フォルダ")
-			.setDesc("1行に1つ。そのフォルダ配下はすべて除外。「このノートのカードを復習」には効かない。")
+			.setName(m.foldersName)
+			.setDesc(m.foldersDesc)
 			.addTextArea((text) =>
 				text
 					.setPlaceholder("Templates\nArchive/old")
@@ -879,22 +893,22 @@ class SettingsTab extends PluginSettingTab {
 					.onChange((value) => void update(() => (settings.excludedFolders = parseFolderList(value)))),
 			);
 
-		new Setting(containerEl).setName("詳しい設定").setHeading();
+		new Setting(containerEl).setName(m.advancedHeading).setHeading();
 		lineSetting(
-			"複数行カードの区切り",
-			`この文字だけの行より上が問題、下が答え。行末の ^ID は付いていてよい。既定 ${DEFAULT_SETTINGS.separator}。`,
+			m.separatorName,
+			m.separatorDesc(DEFAULT_SETTINGS.separator),
 			() => settings.separator,
 			(v) => (settings.separator = v),
 		);
 		lineSetting(
-			"複数行カードの終わり",
-			`この文字だけの行で答えが終わり、次の問題がその下から始まる。既定 ${DEFAULT_SETTINGS.stop}。`,
+			m.stopName,
+			m.stopDesc(DEFAULT_SETTINGS.stop),
 			() => settings.stop,
 			(v) => (settings.stop = v),
 		);
 		new Setting(containerEl)
-			.setName("除外記号")
-			.setDesc(`答えの子項目の先頭につけると、その行とその下は答えに入らない。その行自体がカードなら、親の答えから外れるだけでカードとしては残る。空にすると無効。既定 ${DEFAULT_SETTINGS.exclude}。`)
+			.setName(m.excludeName)
+			.setDesc(m.excludeDesc(DEFAULT_SETTINGS.exclude))
 			.addText((text) =>
 				text.setValue(settings.exclude).onChange((value) => {
 					const v = value.trim();
@@ -905,10 +919,10 @@ class SettingsTab extends PluginSettingTab {
 			);
 		const fsrs = this.plugin.data.fsrs;
 		const day = (ms: number) => dayKey(ms);
-		new Setting(containerEl).setName("FSRS：今使っている係数").setDesc(describeParams(fsrs.current, day));
+		new Setting(containerEl).setName(m.fsrsParamsName).setDesc(describeParams(fsrs.current, day, m));
 		new Setting(containerEl)
-			.setName("FSRS：自動で最適化")
-			.setDesc("復習が 100 件たまったあと、復習を終えてしばらくすると、自分用の係数を自動で確認する。その後は、記録が倍になるか 1 か月たつたびに確認する。新しい係数が、まだ学習に使っていない最近の復習を、既定の係数と今の係数のどちらよりもよく言い当てたときだけ採用する。すでに付いたカードの期限は変えず、次の評価から使う。外部には送らない。")
+			.setName(m.fsrsAutoName)
+			.setDesc(m.fsrsAutoDesc)
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.data.settings.autoOptimize).onChange(async (value) => {
 					this.plugin.data.settings.autoOptimize = value;
@@ -916,21 +930,21 @@ class SettingsTab extends PluginSettingTab {
 					this.display();
 				}),
 			);
-		new Setting(containerEl).setName("FSRS：最後の確認").setDesc(describeAuto(fsrs.auto, this.plugin.data.settings.autoOptimize, day));
+		new Setting(containerEl).setName(m.fsrsLastName).setDesc(describeAuto(fsrs.auto, this.plugin.data.settings.autoOptimize, day, m));
 		new Setting(containerEl)
-			.setName("FSRS：既定の係数に戻す")
-			.setDesc("最適化した係数をやめて、既定の係数に戻す。「前の係数に戻す」で元に戻せる。戻したあと、記録が倍になるか 1 か月たつまで、自動の確認は待つ。")
+			.setName(m.fsrsResetName)
+			.setDesc(m.fsrsResetDesc)
 			.addButton((button) =>
 				button
-					.setButtonText("既定に戻す")
+					.setButtonText(m.fsrsResetButton)
 					.setDisabled(fsrs.current === null)
 					.onClick(() => void this.plugin.resetFsrs().then(() => this.display())),
 			);
 		if (fsrs.previous !== null) {
 			new Setting(containerEl)
-				.setName("FSRS：前の係数に戻す")
-				.setDesc(`ひとつ前の係数（${describeParams(fsrs.previous, day).replace("を使っています。", "")}）と入れ替える。もう一度押すと元に戻る。`)
-				.addButton((button) => button.setButtonText("入れ替える").onClick(() => void this.plugin.swapFsrs().then(() => this.display())));
+				.setName(m.fsrsPreviousName)
+				.setDesc(m.fsrsPreviousDesc(m.paramsOptimizedBare(fsrs.previous.model, day(fsrs.previous.at), fsrs.previous.items)))
+				.addButton((button) => button.setButtonText(m.fsrsSwapButton).onClick(() => void this.plugin.swapFsrs().then(() => this.display())));
 		}
 	}
 }
