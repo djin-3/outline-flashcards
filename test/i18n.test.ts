@@ -85,14 +85,14 @@ describe("message catalogs", () => {
 		expect(JA.confirmClean(2)).toBe("どのノートにも対応するカードがない記録が 2 件あります。消しますか？（元に戻せません）");
 	});
 
-	it("the previous-weights line is the in-use line without its 'is in use' words, in Japanese as before", () => {
-		const using = JA.paramsOptimized("FSRS-6", "2026-11-28", 120);
-		expect(JA.paramsOptimizedBare("FSRS-6", "2026-11-28", 120)).toBe(using.replace("を使っています。", ""));
+	it("the previous-weights line is the in-use line without its 'is in use' words", () => {
+		expect(JA.paramsOptimizedBare("FSRS-6", "2026-11-28", 120)).toBe("最適化した係数（FSRS-6）。2026-11-28 に、学習に使った復習 120 件から計算しました。");
+		expect(EN.paramsOptimizedBare("FSRS-6", "2026-11-28", 120)).toBe("Optimized weights (FSRS-6), computed on 2026-11-28 from 120 reviews used for training.");
 	});
 
 	it("English counts one and many correctly", () => {
-		expect(EN.reviewDone(1)).toBe("Well done. You reviewed 1 card.");
-		expect(EN.reviewDone(2)).toBe("Well done. You reviewed 2 cards.");
+		expect(EN.reviewDone(1)).toBe("All done. You reviewed 1 card.");
+		expect(EN.reviewDone(2)).toBe("All done. You reviewed 2 cards.");
 		expect(EN.cleaned(1)).toBe("Deleted 1 record");
 		expect(EN.cleaned(3)).toBe("Deleted 3 records");
 		expect(EN.confirmClean(1)).toContain("1 record has");
