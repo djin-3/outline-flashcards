@@ -54,7 +54,7 @@ export const JA = {
 	// Review screen
 	again: "分からない",
 	hard: "難しい",
-	good: "思い出せた",
+	good: "普通",
 	easy: "簡単",
 	reviewDone: (n: number) => `おつかれさま。${n} 回復習しました。`,
 	cardGone: "このカードはノートからなくなりました。",

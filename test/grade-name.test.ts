@@ -7,7 +7,7 @@ describe("gradeName", () => {
 	it("uses the language default when the custom name is empty or only whitespace", () => {
 		expect(gradeName("again", EMPTY_GRADE_NAMES, JA)).toBe("分からない");
 		expect(gradeName("hard", EMPTY_GRADE_NAMES, JA)).toBe("難しい");
-		expect(gradeName("good", EMPTY_GRADE_NAMES, JA)).toBe("思い出せた");
+		expect(gradeName("good", EMPTY_GRADE_NAMES, JA)).toBe("普通");
 		expect(gradeName("easy", EMPTY_GRADE_NAMES, JA)).toBe("簡単");
 		expect(gradeName("again", EMPTY_GRADE_NAMES, EN)).toBe("Again");
 		expect(gradeName("hard", EMPTY_GRADE_NAMES, EN)).toBe("Hard");
