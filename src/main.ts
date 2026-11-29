@@ -33,7 +33,7 @@ import { ReviewModal } from "./review-modal";
 import { type ReviewCheckpoint, type ReviewScope, type ReviewSession, keysOf, refreshQueue } from "./session";
 import { REVIEW_LOG_FILE, countEntries, logEntry, logLine, parseReviewLog, withoutLastLine } from "./review-log";
 import { recoverFile, replaceFile } from "./safe-write";
-import { type Grade, buildQueue, dayKey, review, sessionCards } from "./schedule";
+import { GRADES, type Grade, buildQueue, dayKey, review, sessionCards } from "./schedule";
 import { scheduleIdle } from "./startup";
 
 /** Thrown inside vault.process to leave the note untouched. */
@@ -874,6 +874,19 @@ class SettingsTab extends PluginSettingTab {
 			.addToggle((toggle) =>
 				toggle.setValue(settings.randomOrder).onChange((value) => void update(() => (settings.randomOrder = value))),
 			);
+		new Setting(containerEl).setName(m.gradeNamesHeading).setDesc(m.gradeNamesDesc).setHeading();
+		const gradeFieldName = { again: m.gradeAgainName, hard: m.gradeHardName, good: m.gradeGoodName, easy: m.gradeEasyName };
+		for (const grade of GRADES) {
+			new Setting(containerEl)
+				.setName(gradeFieldName[grade])
+				.addText((text) =>
+					text.setPlaceholder(m[grade]).setValue(settings.gradeNames[grade]).onChange((value) => {
+						const v = value.trim();
+						if (v === settings.gradeNames[grade]) return;
+						void update(() => (settings.gradeNames[grade] = v));
+					}),
+				);
+		}
 		new Setting(containerEl)
 			.setName(m.tagsName)
 			.setDesc(m.tagsDesc)

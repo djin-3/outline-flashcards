@@ -51,6 +51,7 @@ Put the answer exclusion marker (`:` by default) at the start of a child item to
 ## Settings
 
 - **Card marker**, **New cards per day** (default 20), **Random order** (shuffles only the order of today's cards).
+- **Rating button names**: the four rating buttons (Again, Hard, Good, and Easy). Leave a field empty to use the default name for the current language. In Japanese the defaults are 分からない, 難しい, 思い出せた, and 簡単. Only the labels change. The ratings themselves do not.
 - **Target tags**: limit **Review all notes** to these tags (and the tags under them). Empty means all notes.
 - **Excluded folders**.
 - **Advanced settings**: the separator line and stop line for multi-line cards, the answer exclusion marker, and the FSRS weights (see below).

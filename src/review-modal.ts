@@ -3,7 +3,7 @@
 import { App, Component, MarkdownRenderer, Modal, Notice, Platform, setIcon } from "obsidian";
 import type OutlineFlashcards from "./main";
 import { stateOf } from "./records";
-import { GRADES, type Grade, previewLabel } from "./schedule";
+import { GRADES, type Grade, gradeName, previewLabel } from "./schedule";
 import {
 	type Phase,
 	type ReviewSession,
@@ -192,7 +192,7 @@ export class ReviewModal extends Modal {
 			const row = footer.createDiv({ cls: "outline-flashcards-actions" });
 			for (const grade of GRADES) {
 				const btn = row.createEl("button", { cls: `outline-flashcards-grade is-${grade}` });
-				btn.createDiv({ text: this.plugin.m[grade] });
+				btn.createDiv({ text: gradeName(grade, this.plugin.data.settings.gradeNames, this.plugin.m) });
 				btn.createDiv({ cls: "outline-flashcards-interval", text: previewLabel(prev, grade, now, this.plugin.m, this.plugin.data.fsrs.current?.weights) });
 				btn.addEventListener("click", () => void this.grade(grade));
 			}

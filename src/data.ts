@@ -3,7 +3,7 @@ import { parseFolderList, parseTagList, type NoteFilter } from "./filter";
 import { type FsrsSaved, parseFsrsSaved } from "./fsrs-params";
 import { DEFAULT_EXCLUDE, DEFAULT_MARKER, DEFAULT_SEPARATOR, DEFAULT_STOP, type Syntax } from "./parser";
 import { type States, isRecordKey } from "./records";
-import { type ReviewState, fromSm2, parseFsrsState } from "./schedule";
+import { EMPTY_GRADE_NAMES, type Grade, type ReviewState, fromSm2, parseFsrsState } from "./schedule";
 
 export type Settings = NoteFilter & {
 	newPerDay: number;
@@ -17,6 +17,8 @@ export type Settings = NoteFilter & {
 	stop: string;
 	/** Prefix that hides a child item (and its descendants) from a parent's answer. Empty disables. */
 	exclude: string;
+	/** Custom rating-button labels. An empty string means the language default. */
+	gradeNames: Record<Grade, string>;
 };
 
 /**
@@ -50,6 +52,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	exclude: DEFAULT_EXCLUDE,
 	tags: [],
 	excludedFolders: [],
+	gradeNames: { ...EMPTY_GRADE_NAMES },
 };
 
 /** The parser's view of the settings. A string set as both separator and stop counts as separator only. */
@@ -96,6 +99,13 @@ function lineSetting(value: unknown, fallback: string): string {
 	return typeof value === "string" && value.trim() !== "" ? value.trim() : fallback;
 }
 
+/** Custom labels only. Missing, non-string, or whitespace becomes empty, never an i18n default. */
+function parseGradeNames(value: unknown): Record<Grade, string> {
+	const raw = isRecord(value) ? value : {};
+	const one = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+	return { again: one(raw.again), hard: one(raw.hard), good: one(raw.good), easy: one(raw.easy) };
+}
+
 /** Parses raw data.json; anything malformed falls back to defaults or is dropped. */
 export function parseData(raw: unknown): PluginData {
 	const data = isRecord(raw) ? raw : {};
@@ -122,6 +132,7 @@ export function parseData(raw: unknown): PluginData {
 			exclude: typeof settings.exclude === "string" ? settings.exclude.trim() : DEFAULT_EXCLUDE,
 			tags: parseTagList(strings(settings.tags).join(",")),
 			excludedFolders: parseFolderList(strings(settings.excludedFolders).join("\n")),
+			gradeNames: parseGradeNames(settings.gradeNames),
 		},
 		states,
 		newToday: {

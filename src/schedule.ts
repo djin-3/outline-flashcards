@@ -7,6 +7,15 @@ import { type States, stateOf } from "./records";
 export const GRADES = ["again", "hard", "good", "easy"] as const;
 export type Grade = (typeof GRADES)[number];
 
+/** Empty custom names: the language default is used. Do not store the default labels here. */
+export const EMPTY_GRADE_NAMES: Record<Grade, string> = { again: "", hard: "", good: "", easy: "" };
+
+/** The label on a rating button (and anywhere else a grade is named). Trims; empty falls back to i18n. */
+export function gradeName(grade: Grade, custom: Readonly<Record<Grade, string>>, messages: Messages): string {
+	const trimmed = (custom[grade] ?? "").trim();
+	return trimmed !== "" ? trimmed : messages[grade];
+}
+
 const RATING: Record<Grade, Rating.Again | Rating.Hard | Rating.Good | Rating.Easy> = {
 	again: Rating.Again,
 	hard: Rating.Hard,

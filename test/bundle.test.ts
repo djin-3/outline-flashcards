@@ -105,11 +105,15 @@ describe("main.js with the embedded wasm", () => {
 const JAPANESE = /[\u3040-\u30ff\u4e00-\u9fff]/;
 
 describe("language of the built main.js", () => {
-	// The Japanese the plugin showed before 0.14.0, copied from that version's source.
-	const OLD_SETTING_NAMES = [
+	const SETTING_NAMES = [
 		"カード記号",
 		"1日の新規カード上限",
 		"ランダムに出す",
+		"評価ボタンの名前",
+		"Again（1）",
+		"Hard（2）",
+		"Good（3）",
+		"Easy（4）",
 		"対象タグ",
 		"除外フォルダ",
 		"詳しい設定",
@@ -122,10 +126,10 @@ describe("language of the built main.js", () => {
 		"FSRS：既定のパラメータに戻す",
 	];
 
-	it("Japanese Obsidian: ribbon, commands, settings and the notice are the old Japanese text", () => {
+	it("Japanese Obsidian: ribbon, commands, settings and the notice are in Japanese", () => {
 		expect(ja.ui.ribbon).toBe("Outline Flashcards: 全ノートを復習");
 		expect(ja.ui.commands).toEqual(["全ノートを復習", "このノートのカードを復習", "復習を再開", "復習をやめる", "使われていない記録を掃除"]);
-		expect(ja.ui.settings.map((s) => s.name)).toEqual(OLD_SETTING_NAMES);
+		expect(ja.ui.settings.map((s) => s.name)).toEqual(SETTING_NAMES);
 		expect(ja.ui.settings[0]!.desc).toBe("問題と答えを区切る記号。空白は使えない。既定 ;;。");
 		expect(ja.ui.settings[1]!.desc).toBe("1日に初めて出すカードの枚数。既定 20。");
 		expect(ja.ui.settings.find((s) => s.name === "FSRS：今使っているパラメータ")!.desc).toMatch(/^最適化したパラメータ（FSRS-6）を使っています。\d{4}-\d\d-\d\d に、学習に使った復習 \d+ 件から計算しました。$/);
@@ -135,17 +139,17 @@ describe("language of the built main.js", () => {
 
 	it("an older Obsidian without getLanguage() follows moment's locale", () => {
 		expect(jaOldObsidian.ui.ribbon).toBe("Outline Flashcards: 全ノートを復習");
-		expect(jaOldObsidian.ui.settings.map((s) => s.name)).toEqual(OLD_SETTING_NAMES);
+		expect(jaOldObsidian.ui.settings.map((s) => s.name)).toEqual(SETTING_NAMES);
 	});
 
 	it("English Obsidian: the same screens, in English, with no Japanese character anywhere", () => {
 		expect(probe.ui.ribbon).toBe("Outline Flashcards: Review all notes");
 		expect(probe.ui.commands).toEqual(["Review all notes", "Review cards in this note", "Resume review", "Stop review", "Clean up unused records"]);
-		expect(probe.ui.settings.map((s) => s.name)).toHaveLength(OLD_SETTING_NAMES.length);
+		expect(probe.ui.settings.map((s) => s.name)).toHaveLength(SETTING_NAMES.length);
 		for (const s of probe.ui.settings) {
 			expect(`${s.name} ${s.desc ?? ""}`).not.toMatch(JAPANESE);
 		}
-		expect(probe.ui.settings.find((s) => s.heading)?.name).toBe("Advanced settings");
+		expect(probe.ui.settings.filter((s) => s.heading).map((s) => s.name)).toEqual(["Rating button names", "Advanced settings"]);
 		expect(probe.notices).toHaveLength(1);
 		expect(probe.notices[0]).toMatch(/^Outline Flashcards: Optimized the weights \(prediction error \d\.\d{3} → \d\.\d{3}\)$/);
 	});

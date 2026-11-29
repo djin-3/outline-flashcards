@@ -194,6 +194,7 @@ describe("parseData", () => {
 			exclude: ":",
 			tags: [],
 			excludedFolders: [],
+			gradeNames: { again: "", hard: "", good: "", easy: "" },
 		});
 		const multi = parseData({ settings: { separator: " ---card--- ", stop: "" } });
 		expect(multi.settings).toMatchObject({ separator: "---card---", stop: "__" });
