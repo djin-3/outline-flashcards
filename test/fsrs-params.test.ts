@@ -31,8 +31,8 @@ describe("parseFsrsParams", () => {
 
 describe("describeParams", () => {
 	it("says defaults, or when and from how many reviews the weights were trained", () => {
-		expect(describeParams(null, () => "x", JA)).toBe("既定の係数を使っています。");
-		expect(describeParams(params(0.1, 5), (ms) => `day${ms}`, JA)).toBe("最適化した係数（FSRS-6）を使っています。day5 に、学習に使った復習 500 件から計算しました。");
+		expect(describeParams(null, () => "x", JA)).toBe("既定のパラメータを使っています。");
+		expect(describeParams(params(0.1, 5), (ms) => `day${ms}`, JA)).toBe("最適化したパラメータ（FSRS-6）を使っています。day5 に、学習に使った復習 500 件から計算しました。");
 	});
 });
 

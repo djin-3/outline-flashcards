@@ -76,7 +76,7 @@ describe("message catalogs", () => {
 
 	it("Japanese keeps the wording of earlier versions", () => {
 		expect(JA.ratingNotSaved(JA.why["note-missing"], "a.md", "Q")).toBe("Outline Flashcards: ノートが見つからないので評価を保存しませんでした（a.md「Q」）");
-		expect(JA.optimizedNotice(0.4543, 0.4361)).toBe("Outline Flashcards: 係数を最適化しました（予測のはずれ 0.454 → 0.436）");
+		expect(JA.optimizedNotice(0.4543, 0.4361)).toBe("Outline Flashcards: パラメータを最適化しました（予測のはずれ 0.454 → 0.436）");
 		expect(JA.badgeLabel(3, 4)).toBe("Outline Flashcards: 全ノートを復習（期限 3 / 新規 4）");
 		expect(JA.reviewDone(5)).toBe("おつかれさま。5 回復習しました。");
 		expect([JA.minutes(10), JA.hours(2), JA.days(3), JA.months(2), JA.years(1.5)]).toEqual(["10分", "2時間", "3日", "2か月", "1.5年"]);
@@ -86,7 +86,7 @@ describe("message catalogs", () => {
 	});
 
 	it("the previous-weights line is the in-use line without its 'is in use' words", () => {
-		expect(JA.paramsOptimizedBare("FSRS-6", "2026-11-28", 120)).toBe("最適化した係数（FSRS-6）。2026-11-28 に、学習に使った復習 120 件から計算しました。");
+		expect(JA.paramsOptimizedBare("FSRS-6", "2026-11-28", 120)).toBe("最適化したパラメータ（FSRS-6）。2026-11-28 に、学習に使った復習 120 件から計算しました。");
 		expect(EN.paramsOptimizedBare("FSRS-6", "2026-11-28", 120)).toBe("Optimized weights (FSRS-6), computed on 2026-11-28 from 120 reviews used for training.");
 	});
 

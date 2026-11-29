@@ -116,10 +116,10 @@ describe("language of the built main.js", () => {
 		"複数行カードの区切り",
 		"複数行カードの終わり",
 		"除外記号",
-		"FSRS：今使っている係数",
+		"FSRS：今使っているパラメータ",
 		"FSRS：自動で最適化",
 		"FSRS：最後の確認",
-		"FSRS：既定の係数に戻す",
+		"FSRS：既定のパラメータに戻す",
 	];
 
 	it("Japanese Obsidian: ribbon, commands, settings and the notice are the old Japanese text", () => {
@@ -128,9 +128,9 @@ describe("language of the built main.js", () => {
 		expect(ja.ui.settings.map((s) => s.name)).toEqual(OLD_SETTING_NAMES);
 		expect(ja.ui.settings[0]!.desc).toBe("問題と答えを区切る記号。空白は使えない。既定 ;;。");
 		expect(ja.ui.settings[1]!.desc).toBe("1日に初めて出すカードの枚数。既定 20。");
-		expect(ja.ui.settings.find((s) => s.name === "FSRS：今使っている係数")!.desc).toMatch(/^最適化した係数（FSRS-6）を使っています。\d{4}-\d\d-\d\d に、学習に使った復習 \d+ 件から計算しました。$/);
+		expect(ja.ui.settings.find((s) => s.name === "FSRS：今使っているパラメータ")!.desc).toMatch(/^最適化したパラメータ（FSRS-6）を使っています。\d{4}-\d\d-\d\d に、学習に使った復習 \d+ 件から計算しました。$/);
 		expect(ja.notices).toHaveLength(1);
-		expect(ja.notices[0]).toMatch(/^Outline Flashcards: 係数を最適化しました（予測のはずれ \d\.\d{3} → \d\.\d{3}）$/);
+		expect(ja.notices[0]).toMatch(/^Outline Flashcards: パラメータを最適化しました（予測のはずれ \d\.\d{3} → \d\.\d{3}）$/);
 	});
 
 	it("an older Obsidian without getLanguage() follows moment's locale", () => {
