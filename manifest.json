@@ -1,7 +1,7 @@
 {
 	"id": "outline-flashcards",
 	"name": "Outline Flashcards",
-	"version": "0.14.4",
+	"version": "0.14.5",
 	"minAppVersion": "1.5.0",
 	"description": "Turn nested bullet lists into spaced-repetition flashcards. Write a question, a marker (;; by default), and an answer. Child items can be the answer. Scheduled with FSRS. Works offline.",
 	"author": "Djin-3",

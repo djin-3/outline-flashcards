@@ -252,7 +252,8 @@
 	overflow: hidden;
 	display: flex;
 	flex-direction: column;
-	padding: 0 16px 16px;
+	/* 6px leaves room for the 2px focus outline plus 1px offset, which overflow would clip. */
+	padding: 6px 16px 16px;
 	margin: 0;
 }
 
@@ -357,7 +358,8 @@ button.outline-flashcards-deck-all.is-empty { opacity: 0.75; }
 	max-height: none;
 	overflow: auto;
 	margin: 0 -0.25em;
-	padding: 0.15em 0.25em;
+	/* Same 6px as the content padding: first and last rows keep their focus outline. */
+	padding: 6px 0.25em;
 }
 .outline-flashcards-deck-row {
 	display: flex;
