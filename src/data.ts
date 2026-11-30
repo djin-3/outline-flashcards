@@ -17,6 +17,8 @@ export type Settings = NoteFilter & {
 	stop: string;
 	/** Prefix that hides a child item (and its descendants) from a parent's answer. Empty disables. */
 	exclude: string;
+	/** When true, a same-line answer also lists its direct child items. Off by default. */
+	inlineChildren: boolean;
 	/** Custom rating-button labels. An empty string means the language default. */
 	gradeNames: Record<Grade, string>;
 };
@@ -50,6 +52,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	separator: DEFAULT_SEPARATOR,
 	stop: DEFAULT_STOP,
 	exclude: DEFAULT_EXCLUDE,
+	inlineChildren: false,
 	tags: [],
 	excludedFolders: [],
 	excludedTags: [],
@@ -58,7 +61,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /** The parser's view of the settings. A string set as both separator and stop counts as separator only. */
 export function syntaxOf(settings: Settings): Syntax {
-	return { marker: settings.marker, separator: settings.separator, stop: settings.stop, exclude: settings.exclude };
+	return { marker: settings.marker, separator: settings.separator, stop: settings.stop, exclude: settings.exclude, inlineChildren: settings.inlineChildren };
 }
 
 /** A marker is any non-empty text without whitespace. */
@@ -131,6 +134,7 @@ export function parseData(raw: unknown): PluginData {
 			separator: lineSetting(settings.separator, DEFAULT_SEPARATOR),
 			stop: lineSetting(settings.stop, DEFAULT_STOP),
 			exclude: typeof settings.exclude === "string" ? settings.exclude.trim() : DEFAULT_EXCLUDE,
+			inlineChildren: settings.inlineChildren === true,
 			tags: parseTagList(strings(settings.tags).join(",")),
 			excludedFolders: parseFolderList(strings(settings.excludedFolders).join("\n")),
 			excludedTags: parseTagList(strings(settings.excludedTags).join(",")),

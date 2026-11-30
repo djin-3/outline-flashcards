@@ -937,6 +937,15 @@ class SettingsTab extends PluginSettingTab {
 					reloadMarker();
 				}),
 			);
+		new Setting(containerEl)
+			.setName(m.inlineChildrenName)
+			.setDesc(m.inlineChildrenDesc)
+			.addToggle((toggle) =>
+				toggle.setValue(settings.inlineChildren).onChange((value) => {
+					void update(() => (settings.inlineChildren = value));
+					reloadMarker();
+				}),
+			);
 		const fsrs = this.plugin.data.fsrs;
 		const day = (ms: number) => dayKey(ms);
 		new Setting(containerEl).setName(m.fsrsParamsName).setDesc(describeParams(fsrs.current, day, m));

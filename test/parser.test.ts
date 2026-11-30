@@ -210,3 +210,58 @@ describe("parseCards", () => {
 		]);
 	});
 });
+
+describe("inlineChildren", () => {
+	const on = { ...DEFAULT_SYNTAX, inlineChildren: true };
+	const qaOn = (src: string) => parseCards("note.md", src, on).map((c) => [c.question, c.answer]);
+
+	it("leaves a same-line answer unchanged when the setting is off", () => {
+		const src = ["- 問 ;; A", "  - B ;;", "    - C"].join("\n");
+		expect(qa(src)).toEqual([
+			["問", "A"],
+			["B", "- C"],
+		]);
+	});
+
+	it("lists one level of child bullets under a same-line answer, not grandchildren", () => {
+		const src = ["- 問 ;; A", "  - B ;;", "    - C"].join("\n");
+		expect(qaOn(src)).toEqual([
+			["問", "A\n- B"],
+			["B", "- C"],
+		]);
+	});
+
+	it("shows only the child's question, not a same-line answer on that child", () => {
+		const src = ["- 問 ;; A", "  - B ;; X"].join("\n");
+		expect(qaOn(src)).toEqual([
+			["問", "A\n- B"],
+			["B", "X"],
+		]);
+	});
+
+	it("lists ordinary child bullets under the same-line answer", () => {
+		const src = ["- 問 ;; A", "  - B", "  - C"].join("\n");
+		expect(qaOn(src)).toEqual([["問", "A\n- B\n- C"]]);
+	});
+
+	it("does not change cards whose answer is the items underneath", () => {
+		const src = ["- 三原色 ;;", "  - 赤", "  - 緑", "    - 補足", "  - 青"].join("\n");
+		expect(qaOn(src)).toEqual([["三原色", "- 赤\n- 緑\n- 青"]]);
+	});
+
+	it("omits excluded children from under a same-line answer, and keeps the card if only those remain", () => {
+		const src = ["- 問 ;; A", "  - : メモ", "    - 下", "  - B"].join("\n");
+		expect(qaOn(src)).toEqual([["問", "A\n- B"]]);
+		expect(qaOn(["- 問 ;; A", "  - : メモ"].join("\n"))).toEqual([["問", "A"]]);
+	});
+
+	it("strips a block id from a child listed under a same-line answer", () => {
+		const src = ["- 問 ;; A", "  - B ^abc123"].join("\n");
+		expect(qaOn(src)).toEqual([["問", "A\n- B"]]);
+	});
+
+	it("keeps text that belongs to a direct child and not a deeper item", () => {
+		const src = ["- 問 ;; A", "  - B", "    続きの行", "    - C"].join("\n");
+		expect(qaOn(src)).toEqual([["問", "A\n- B\n  続きの行"]]);
+	});
+});

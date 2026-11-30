@@ -34,13 +34,20 @@ export type Card = {
  * whose trimmed text (minus a trailing ` ^id`) equals one of them. When both
  * are the same string, the line is a separator.
  */
-export type Syntax = { marker: string; separator: string; stop: string; exclude: string };
+export type Syntax = {
+	marker: string;
+	separator: string;
+	stop: string;
+	exclude: string;
+	/** When true, a same-line answer also lists its direct child items. */
+	inlineChildren: boolean;
+};
 
 export const DEFAULT_MARKER = ";;";
 export const DEFAULT_SEPARATOR = ";;;";
 export const DEFAULT_STOP = "__";
 export const DEFAULT_EXCLUDE = ":";
-export const DEFAULT_SYNTAX: Syntax = { marker: DEFAULT_MARKER, separator: DEFAULT_SEPARATOR, stop: DEFAULT_STOP, exclude: DEFAULT_EXCLUDE };
+export const DEFAULT_SYNTAX: Syntax = { marker: DEFAULT_MARKER, separator: DEFAULT_SEPARATOR, stop: DEFAULT_STOP, exclude: DEFAULT_EXCLUDE, inlineChildren: false };
 
 /** Where a line sits: frontmatter, starting inside an open `%%` comment, or ordinary text. */
 type Zone = "front" | "comment" | "body";
@@ -197,7 +204,7 @@ function splitCard(text: string, marker: string): Split | null {
 }
 
 /** A line as shown inside a parent's answer: block id and marker removed. */
-function displayLine(line: Exclude<BodyLine, { kind: "blank" }>, marker: string): string {
+function displayLine(line: Exclude<BodyLine, { kind: "blank" }>, marker: string, questionOnly = false): string {
 	if (line.kind === "code") return line.raw;
 	const raw = takeBlockId(line.raw).text;
 	if (line.kind === "text") return raw;
@@ -205,7 +212,7 @@ function displayLine(line: Exclude<BodyLine, { kind: "blank" }>, marker: string)
 	if (text === undefined) return raw;
 	const split = splitCard(text, marker);
 	if (!split) return raw;
-	const shown = split.inline === "" ? split.question : `${split.question} → ${split.inline}`;
+	const shown = questionOnly || split.inline === "" ? split.question : `${split.question} → ${split.inline}`;
 	return raw.slice(0, raw.length - text.length) + shown;
 }
 
@@ -279,13 +286,13 @@ function firstLevel(body: BodyLine[]): BodyLine[] {
 	return out;
 }
 
-function renderSubtree(body: BodyLine[], marker: string): string {
+function renderSubtree(body: BodyLine[], marker: string, questionOnly = false): string {
 	const indents = body.flatMap((l) => (l.kind === "blank" ? [] : [l.indent]));
 	const min = Math.min(...indents);
 	return body
 		.map((l) => {
 			if (l.kind === "blank") return "";
-			return dedent(displayLine(l, marker), min);
+			return dedent(displayLine(l, marker, questionOnly), min);
 		})
 		.join("\n");
 }
@@ -420,6 +427,10 @@ function findCards(lines: Line[], syntax: Syntax): Found[] {
 			if (body.length === 0) return [];
 			answer = renderSubtree(firstLevel(body), syntax.marker);
 			if (answer === "") return [];
+		} else if (syntax.inlineChildren) {
+			const body = withoutExcluded(subtree(lines, f.line, f.indent), syntax.exclude);
+			const children = renderSubtree(firstLevel(body), syntax.marker, true);
+			if (children !== "") answer = `${answer}\n${children}`;
 		}
 		return [{ kind: "outline", line: f.line, indent: f.indent, question: f.question, answer, blockId: f.blockId }];
 	});
@@ -429,9 +440,12 @@ function findCards(lines: Line[], syntax: Syntax): Found[] {
 /**
  * Parses the cards of one note (see the top of this file for both kinds).
  * Outline cards:
- * - `- Q ;; A` → answer A.
+ * - `- Q ;; A` → answer A. When `inlineChildren` is on, the direct child items
+ *   are listed under A (one level only). A child that is itself a card shows
+ *   only its question, not the marker or a same-line answer.
  * - `- Q ;;` → answer is the item's direct children only (markers and block ids
- *   stripped); deeper items show up as the answer of their own card.
+ *   stripped); deeper items show up as the answer of their own card. This does
+ *   not change when `inlineChildren` is on.
  * - A direct child whose text starts with `exclude` (optional space after it)
  *   is omitted from that answer, together with its descendants. The item can
  *   still be its own card if it has the card marker; the prefix is not part of
