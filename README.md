@@ -54,6 +54,7 @@ Put the answer exclusion marker (`:` by default) at the start of a child item to
 - **Rating button names**: the four rating buttons (Again, Hard, Good, and Easy). Leave a field empty to use the default name for the current language. In Japanese the defaults are 分からない, 難しい, 普通, and 簡単. Only the labels change. The ratings themselves do not.
 - **Target tags**: limit **Review all notes** to these tags (and the tags under them). Empty means all notes.
 - **Excluded folders**.
+- **Excluded tags**: notes with these tags (and tags nested under them) are left out of **Review all notes**. A tag such as `private` also matches `private/diary`, but not a different tag such as `privatefoo`. Review records are kept. This setting has no effect on **Review cards in this note**.
 - **Advanced settings**: the separator line and stop line for multi-line cards, the answer exclusion marker, and the FSRS weights (see below).
 
 ## FSRS and automatic optimization

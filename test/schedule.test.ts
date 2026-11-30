@@ -179,7 +179,7 @@ describe("parseData", () => {
 		});
 		expect(d.settings.newPerDay).toBe(5);
 		expect(Object.keys(d.states)).toEqual(["n.md#x"]);
-		expect(d.settings).toMatchObject({ marker: ";;", tags: [], excludedFolders: [] });
+		expect(d.settings).toMatchObject({ marker: ";;", tags: [], excludedFolders: [], excludedTags: [] });
 	});
 
 	it("reads 0.1.0 data and keeps marker/filter settings", () => {
@@ -194,12 +194,13 @@ describe("parseData", () => {
 			exclude: ":",
 			tags: [],
 			excludedFolders: [],
+			excludedTags: [],
 			gradeNames: { again: "", hard: "", good: "", easy: "" },
 		});
 		const multi = parseData({ settings: { separator: " ---card--- ", stop: "" } });
 		expect(multi.settings).toMatchObject({ separator: "---card---", stop: "__" });
-		const d = parseData({ settings: { marker: "::", tags: ["#Cards"], excludedFolders: ["/Archive/"] } });
-		expect(d.settings).toMatchObject({ marker: "::", tags: ["cards"], excludedFolders: ["Archive"] });
+		const d = parseData({ settings: { marker: "::", tags: ["#Cards"], excludedFolders: ["/Archive/"], excludedTags: ["#Private", " 下書き "] } });
+		expect(d.settings).toMatchObject({ marker: "::", tags: ["cards"], excludedFolders: ["Archive"], excludedTags: ["private", "下書き"] });
 		expect(parseData({ settings: { marker: "a b" } }).settings.marker).toBe(";;");
 		expect(parseData({}).settings.exclude).toBe(":");
 		expect(parseData({ settings: { exclude: "" } }).settings.exclude).toBe("");

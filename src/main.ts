@@ -17,7 +17,7 @@ import {
 } from "obsidian";
 import { CardIndex } from "./card-index";
 import { DEFAULT_SETTINGS, PluginData, isValidMarker, parseData, syntaxOf } from "./data";
-import { hasWantedTag, isExcluded, parseFolderList, parseTagList } from "./filter";
+import { parseFolderList, parseTagList, passesFilter } from "./filter";
 import { type AppendResult, type BlockId, type Card, appendBlockId, blockIdsIn, isBlockId } from "./parser";
 import { migrateLegacy, moveLegacyKeys, stateOf, unusedKeys, withReview } from "./records";
 import { DeckModal } from "./deck-modal";
@@ -177,16 +177,14 @@ export default class OutlineFlashcards extends Plugin {
 		void this.index.ready().then(() => this.refreshBadge());
 	}
 
-	/** Cards in notes that pass the tag filter and excluded folders. */
+	/** Cards in notes that pass the tag filter and are not excluded by folder or tag. */
 	private filteredCards(): Card[] {
 		const filter = this.data.settings;
 		const wanted = new Map<string, boolean>();
+		const needTags = filter.tags.length > 0 || filter.excludedTags.length > 0;
 		const passes = (path: string): boolean => {
-			if (isExcluded(path, filter)) return false;
-			if (filter.tags.length === 0) return true;
-			const file = this.app.vault.getAbstractFileByPath(path);
-			const cache = file instanceof TFile ? this.app.metadataCache.getFileCache(file) : null;
-			return hasWantedTag((cache && getAllTags(cache)) ?? [], filter);
+			const noteTags = needTags ? this.noteTags(path) : [];
+			return passesFilter(path, noteTags, filter);
 		};
 		return this.index.cards().filter((card) => {
 			let ok = wanted.get(card.path);
@@ -904,6 +902,15 @@ class SettingsTab extends PluginSettingTab {
 					.setPlaceholder("Templates\nArchive/old")
 					.setValue(settings.excludedFolders.join("\n"))
 					.onChange((value) => void update(() => (settings.excludedFolders = parseFolderList(value)))),
+			);
+		new Setting(containerEl)
+			.setName(m.excludedTagsName)
+			.setDesc(m.excludedTagsDesc)
+			.addText((text) =>
+				text
+					.setPlaceholder(m.excludedTagsPlaceholder)
+					.setValue(settings.excludedTags.join(", "))
+					.onChange((value) => void update(() => (settings.excludedTags = parseTagList(value)))),
 			);
 
 		new Setting(containerEl).setName(m.advancedHeading).setHeading();

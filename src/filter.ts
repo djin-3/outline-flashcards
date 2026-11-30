@@ -5,6 +5,8 @@ export type NoteFilter = {
 	tags: string[];
 	/** Folder paths without leading/trailing `/`. */
 	excludedFolders: string[];
+	/** Lowercase tags without `#`. Empty = no tag exclusion. */
+	excludedTags: string[];
 };
 
 /** "#a, b ,#c/d" → ["a", "b", "c/d"] */
@@ -33,10 +35,19 @@ export function tagMatches(noteTag: string, wanted: string): boolean {
 	return tag === wanted || tag.startsWith(`${wanted}/`);
 }
 
-export function isExcluded(path: string, filter: NoteFilter): boolean {
-	return filter.excludedFolders.some((f) => inFolder(path, f));
+/** True when an excluded folder or an excluded tag keeps the note out of "review all". */
+export function isExcluded(path: string, noteTags: readonly string[], filter: NoteFilter): boolean {
+	return (
+		filter.excludedFolders.some((f) => inFolder(path, f)) ||
+		filter.excludedTags.some((ex) => noteTags.some((t) => tagMatches(t, ex)))
+	);
 }
 
 export function hasWantedTag(noteTags: readonly string[], filter: NoteFilter): boolean {
 	return filter.tags.length === 0 || noteTags.some((t) => filter.tags.some((w) => tagMatches(t, w)));
+}
+
+/** Whether a note belongs in the "review all" pool (badge, deck picker, and All). */
+export function passesFilter(path: string, noteTags: readonly string[], filter: NoteFilter): boolean {
+	return !isExcluded(path, noteTags, filter) && hasWantedTag(noteTags, filter);
 }

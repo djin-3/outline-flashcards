@@ -52,6 +52,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	exclude: DEFAULT_EXCLUDE,
 	tags: [],
 	excludedFolders: [],
+	excludedTags: [],
 	gradeNames: { ...EMPTY_GRADE_NAMES },
 };
 
@@ -132,6 +133,7 @@ export function parseData(raw: unknown): PluginData {
 			exclude: typeof settings.exclude === "string" ? settings.exclude.trim() : DEFAULT_EXCLUDE,
 			tags: parseTagList(strings(settings.tags).join(",")),
 			excludedFolders: parseFolderList(strings(settings.excludedFolders).join("\n")),
+			excludedTags: parseTagList(strings(settings.excludedTags).join(",")),
 			gradeNames: parseGradeNames(settings.gradeNames),
 		},
 		states,
