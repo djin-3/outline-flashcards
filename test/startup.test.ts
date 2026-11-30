@@ -117,4 +117,78 @@ describe("CardIndex", () => {
 		// eslint-disable-next-line no-console
 		console.log(`CardIndex.ready 3000 in-memory notes (200 with cards): ${ms.toFixed(1)} ms`);
 	});
+
+	it("reports loading and settled without starting a read from the getters", async () => {
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const index = new CardIndex(
+			{
+				getMarkdownFiles: () => [fileOf("a.md")],
+				cachedRead: async () => {
+					await gate;
+					return "- Q ;; A";
+				},
+			},
+			() => DEFAULT_SYNTAX,
+		);
+		expect(index.isSettled()).toBe(false);
+		expect(index.isLoading()).toBe(false);
+		const ready = index.ready();
+		expect(index.isLoading()).toBe(true);
+		expect(index.isSettled()).toBe(false);
+		release();
+		await ready;
+		expect(index.isSettled()).toBe(true);
+		expect(index.isLoading()).toBe(false);
+	});
+
+	it("is not settled while a reload is in flight", async () => {
+		let pass = 0;
+		let release!: () => void;
+		const index = new CardIndex(
+			{
+				getMarkdownFiles: () => [fileOf("a.md")],
+				cachedRead: async () => {
+					pass += 1;
+					if (pass === 1) return "- Q ;; A";
+					await new Promise<void>((resolve) => {
+						release = resolve;
+					});
+					return "- Q ;; B";
+				},
+			},
+			() => DEFAULT_SYNTAX,
+		);
+		await index.ready();
+		expect(index.isSettled()).toBe(true);
+		const reloading = index.reload();
+		expect(index.isSettled()).toBe(false);
+		expect(index.isLoading()).toBe(true);
+		release();
+		await reloading;
+		expect(index.isSettled()).toBe(true);
+		expect(index.cards().map((c) => c.answer)).toEqual(["B"]);
+	});
+
+	it("settles after a failed full read, and ready() can be retried", async () => {
+		let pass = 0;
+		const index = new CardIndex(
+			{
+				getMarkdownFiles: () => {
+					pass += 1;
+					if (pass === 1) throw new Error("vault missing");
+					return [fileOf("a.md")];
+				},
+				cachedRead: async () => "- Q ;; A",
+			},
+			() => DEFAULT_SYNTAX,
+		);
+		await expect(index.ready()).rejects.toThrow("vault missing");
+		expect(index.isSettled()).toBe(true);
+		expect(index.isLoading()).toBe(false);
+		await index.ready();
+		expect(index.cards().map((c) => c.question)).toEqual(["Q"]);
+	});
 });

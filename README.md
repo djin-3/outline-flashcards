@@ -55,7 +55,7 @@ Put the answer exclusion marker (`:` by default) at the start of a child item to
 - **Target tags**: limit **Review all notes** to these tags (and the tags under them). Empty means all notes.
 - **Excluded folders**.
 - **Excluded tags**: notes with these tags (and tags nested under them) are left out of **Review all notes**. A tag such as `private` also matches `private/diary`, but not a different tag such as `privatefoo`. Review records are kept. This setting has no effect on **Review cards in this note**.
-- **Advanced settings**: the separator line and stop line for multi-line cards, the answer exclusion marker, **Show child items under a same-line answer** (off by default; when on, a card such as `Q;;A` also lists the next level of bullet items under A, one level only, and a child card shows only its question), and the FSRS weights (see below).
+- **Advanced settings**: the separator line and stop line for multi-line cards, the answer exclusion marker, **Don't show child items when the answer is on the same line** (off by default; when off, a card such as `Q;;A` lists the next level of bullet items under A, one level only, and a child card shows only its question; when on, only A is shown), and the FSRS weights (see below).
 
 ## FSRS and automatic optimization
 

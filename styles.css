@@ -184,6 +184,14 @@
 .outline-flashcards-badge:not(:empty) { position: absolute; top: 0; right: 0; min-width: 1.4em; padding: 0 0.3em; border-radius: 0.7em; font-size: 0.65em; line-height: 1.4em; text-align: center; background: var(--interactive-accent); color: var(--text-on-accent); pointer-events: none; }
 .side-dock-ribbon-action:has(.outline-flashcards-badge) { position: relative; }
 
+.outline-flashcards-deck-status {
+	color: var(--text-muted);
+	text-align: center;
+	padding: 2em 0;
+	margin: auto;
+}
+.outline-flashcards-deck-status.is-error { color: var(--text-error, var(--text-muted)); }
+
 /* Shown while a review is paused for editing in the note.
    Desktop: bottom right. Phone: a slim translucent strip pinned to the top,
    just under Obsidian's header, so the soft keyboard never moves it over the

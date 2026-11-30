@@ -6,23 +6,46 @@ import type { Messages } from "./i18n";
 
 export type DeckChoice = { row: DeckRow; due: number };
 
+type DeckView =
+	| { kind: "loading" }
+	| { kind: "rows"; rows: readonly DeckChoice[] }
+	| { kind: "error"; message: string };
+
 export class DeckModal extends Modal {
 	private expanded: Set<string>;
 	private listEl: HTMLElement | null = null;
+	private view: DeckView;
+	private opened = false;
 
 	constructor(
 		app: App,
 		private readonly m: Messages,
-		private readonly rows: readonly DeckChoice[],
+		rows: readonly DeckChoice[] | "loading",
 		expanded: readonly string[],
 		private readonly onPick: (row: DeckRow) => void,
 		private readonly onExpanded: (tags: string[]) => void,
 	) {
 		super(app);
 		this.expanded = new Set(expanded);
+		this.view = rows === "loading" ? { kind: "loading" } : { kind: "rows", rows };
+	}
+
+	isOpen(): boolean {
+		return this.opened;
+	}
+
+	setRows(rows: readonly DeckChoice[]) {
+		this.view = { kind: "rows", rows };
+		if (this.opened) this.render();
+	}
+
+	showError(message: string) {
+		this.view = { kind: "error", message };
+		if (this.opened) this.render();
 	}
 
 	onOpen() {
+		this.opened = true;
 		this.modalEl.addClass("outline-flashcards-deck-modal");
 		this.containerEl.addClass("outline-flashcards-deck-overlay");
 		if (Platform.isPhone) this.containerEl.addClass("outline-flashcards-phone");
@@ -31,6 +54,7 @@ export class DeckModal extends Modal {
 	}
 
 	onClose() {
+		this.opened = false;
 		this.listEl = null;
 		this.contentEl.empty();
 	}
@@ -42,10 +66,21 @@ export class DeckModal extends Modal {
 	private render() {
 		const scroll = this.listEl?.scrollTop ?? 0;
 		this.contentEl.empty();
-		const all = this.rows.map((r) => r.row);
+		if (this.view.kind === "loading") {
+			this.listEl = null;
+			this.contentEl.createDiv({ cls: "outline-flashcards-deck-status", text: this.m.deckLoading });
+			return;
+		}
+		if (this.view.kind === "error") {
+			this.listEl = null;
+			this.contentEl.createDiv({ cls: "outline-flashcards-deck-status is-error", text: this.view.message });
+			return;
+		}
+		const rows = this.view.rows;
+		const all = rows.map((r) => r.row);
 		const parents = parentTags(all);
 
-		const allChoice = this.rows.find((r) => r.row.tag === null);
+		const allChoice = rows.find((r) => r.row.tag === null);
 		if (allChoice) this.renderAll(allChoice);
 
 		if (parents.length > 0) {
@@ -69,7 +104,7 @@ export class DeckModal extends Modal {
 		const parentSet = new Set(parents);
 		for (const row of visibleDeckRows(all, this.expanded)) {
 			if (row.tag === null) continue;
-			const choice = this.rows.find((r) => r.row.tag === row.tag);
+			const choice = rows.find((r) => r.row.tag === row.tag);
 			if (choice) this.renderTag(list, choice, parentSet.has(row.tag));
 		}
 		list.scrollTop = scroll;

@@ -21,6 +21,7 @@ const SAMPLES: Record<string, unknown[]> = {
 	months: [2],
 	years: [1.5],
 	deckCountLabel: [2, 9],
+	deckLoadError: ["disk full"],
 	markerDesc: [";;"],
 	newPerDayDesc: [20],
 	separatorDesc: [";;;"],

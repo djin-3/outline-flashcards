@@ -20,8 +20,9 @@ import { DEFAULT_SETTINGS, PluginData, isValidMarker, parseData, syntaxOf } from
 import { parseFolderList, parseTagList, passesFilter } from "./filter";
 import { type AppendResult, type BlockId, type Card, appendBlockId, blockIdsIn, isBlockId } from "./parser";
 import { migrateLegacy, moveLegacyKeys, stateOf, unusedKeys, withReview } from "./records";
-import { DeckModal } from "./deck-modal";
+import { DeckModal, type DeckChoice } from "./deck-modal";
 import { type DeckRow, deckRows } from "./decks";
+import { LOADING_NOTICE_MS, afterIfSlow, errorTextOf, revealDeckWhenReady } from "./loading";
 import { flash, flashField } from "./flash";
 import { type Messages, type WhyKey, languageOf, messagesFor } from "./i18n";
 import { FIRST_MIN_ENTRIES, autoDue, describeJudgement } from "./auto-optimize";
@@ -81,6 +82,7 @@ export default class OutlineFlashcards extends Plugin {
 			void this.chooseDeck();
 		});
 		this.badge = ribbon.createSpan({ cls: "outline-flashcards-badge" });
+		this.paintBadgeLoading();
 
 		this.addCommand({
 			id: "review-all",
@@ -205,9 +207,40 @@ export default class OutlineFlashcards extends Plugin {
 		return Math.max(0, this.data.settings.newPerDay - used);
 	}
 
-	/** "Review all notes": pick All or one tag first. */
+	/** "Review all notes": pick All or one tag first. Opens at once; fills after the index is ready. */
 	async chooseDeck() {
-		await this.index.ready();
+		void this.refreshBadge();
+		const open = (rows: readonly DeckChoice[] | "loading") => {
+			const modal = new DeckModal(
+				this.app,
+				this.m,
+				rows,
+				this.data.expandedDecks,
+				(row) => this.startDeck(row),
+				(tags) => {
+					this.data.expandedDecks = tags;
+					void this.save();
+				},
+			);
+			modal.open();
+			return modal;
+		};
+		if (this.index.isSettled()) {
+			open(this.deckChoices());
+			return;
+		}
+		const modal = open("loading");
+		await revealDeckWhenReady({
+			load: () => this.index.ready(),
+			stillOpen: () => modal.isOpen(),
+			showRows: () => modal.setRows(this.deckChoices()),
+			showError: (message) => modal.showError(message),
+			errorText: (error) => this.m.deckLoadError(errorTextOf(error)),
+		});
+		void this.refreshBadge();
+	}
+
+	private deckChoices(): DeckChoice[] {
 		const byPath = new Map<string, Card[]>();
 		for (const card of this.filteredCards()) {
 			const list = byPath.get(card.path);
@@ -217,21 +250,10 @@ export default class OutlineFlashcards extends Plugin {
 		const notes = [...byPath].map(([path, cards]) => ({ tags: this.noteTags(path), cards }));
 		const now = Date.now();
 		const limit = this.newRemaining(now);
-		const rows = deckRows(notes, this.data.settings.tags, this.m.deckAllName).map((row) => {
+		return deckRows(notes, this.data.settings.tags, this.m.deckAllName).map((row) => {
 			const q = buildQueue(row.cards, this.data.states, now, limit);
 			return { row, due: q.due.length + q.fresh.length };
 		});
-		new DeckModal(
-			this.app,
-			this.m,
-			rows,
-			this.data.expandedDecks,
-			(row) => this.startDeck(row),
-			(tags) => {
-				this.data.expandedDecks = tags;
-				void this.save();
-			},
-		).open();
 	}
 
 	private startDeck(row: DeckRow) {
@@ -241,7 +263,11 @@ export default class OutlineFlashcards extends Plugin {
 
 	/** "Review cards in this note": starts at once, no filters. */
 	async startReview(file: TFile) {
-		this.startSession(await this.noteCards(file), { kind: "note", basename: file.basename });
+		const cards = await afterIfSlow(this.noteCards(file), LOADING_NOTICE_MS, () => {
+			const notice = new Notice(this.m.loadingNotice, 0);
+			return () => notice.hide();
+		});
+		this.startSession(cards, { kind: "note", basename: file.basename });
 	}
 
 	private startSession(pool: Card[], scope: ReviewScope) {
@@ -765,7 +791,10 @@ export default class OutlineFlashcards extends Plugin {
 
 	/** Re-reads the whole vault (no filters), then asks before deleting orphan records. */
 	async cleanUnusedRecords() {
-		await this.index.reload();
+		await afterIfSlow(this.index.reload(), LOADING_NOTICE_MS, () => {
+			const notice = new Notice(this.m.loadingNotice, 0);
+			return () => notice.hide();
+		});
 		const keys = unusedKeys(this.data.states, this.index.everyCard());
 		if (keys.length === 0) {
 			new Notice(this.m.noUnusedRecords);
@@ -781,9 +810,20 @@ export default class OutlineFlashcards extends Plugin {
 		}).open();
 	}
 
+	private paintBadgeLoading() {
+		if (!this.badge) return;
+		this.badge.setText("…");
+		this.badge.parentElement?.setAttribute("aria-label", this.m.badgeLoading);
+	}
+
 	async refreshBadge() {
 		if (!this.badge) return;
-		await this.index.ready();
+		if (!this.index.isSettled()) {
+			this.paintBadgeLoading();
+			// Do not call ready() here: the first read still waits for layout-ready and idle.
+			if (this.index.isLoading()) void this.index.ready().then(() => this.refreshBadge(), () => this.refreshBadge());
+			return;
+		}
 		const now = Date.now();
 		const { due, fresh } = buildQueue(this.filteredCards(), this.data.states, now, this.newRemaining(now));
 		const total = due.length + fresh.length;
@@ -831,7 +871,10 @@ class SettingsTab extends PluginSettingTab {
 			this.plugin.requestBadgeRefresh();
 		};
 		// The marker, separator and stop change what is a card, so it needs a full re-read; filters only re-filter.
-		const reloadMarker = debounce(() => void this.plugin.index.reload().then(() => this.plugin.refreshBadge()), 1000, true);
+		const reloadMarker = debounce(() => {
+			void this.plugin.index.reload();
+			void this.plugin.refreshBadge();
+		}, 1000, true);
 		containerEl.empty();
 		new Setting(containerEl)
 			.setName(m.markerName)
@@ -938,11 +981,11 @@ class SettingsTab extends PluginSettingTab {
 				}),
 			);
 		new Setting(containerEl)
-			.setName(m.inlineChildrenName)
-			.setDesc(m.inlineChildrenDesc)
+			.setName(m.hideInlineChildrenName)
+			.setDesc(m.hideInlineChildrenDesc)
 			.addToggle((toggle) =>
-				toggle.setValue(settings.inlineChildren).onChange((value) => {
-					void update(() => (settings.inlineChildren = value));
+				toggle.setValue(settings.hideChildrenUnderInlineAnswer).onChange((value) => {
+					void update(() => (settings.hideChildrenUnderInlineAnswer = value));
 					reloadMarker();
 				}),
 			);

@@ -39,6 +39,8 @@ export class CardIndex {
 	private readonly generation = new Map<string, number>();
 	private all: Card[] | null = null;
 	private loading: Promise<void> | null = null;
+	private settled = false;
+	private failed = false;
 
 	constructor(
 		private readonly vault: IndexVault,
@@ -46,9 +48,20 @@ export class CardIndex {
 		private readonly onWarn?: (warning: IndexWarning) => void,
 	) {}
 
-	/** Reads every note once. Later calls reuse the result until `reload`. */
+	/** True when the current full read has finished (success or failure). */
+	isSettled(): boolean {
+		return this.settled;
+	}
+
+	/** True while a full read started by `ready` or `reload` is in flight. */
+	isLoading(): boolean {
+		return this.loading !== null && !this.settled;
+	}
+
+	/** Reads every note once. Later calls reuse the result until `reload`. A failed read can be retried. */
 	ready(): Promise<void> {
-		this.loading ??= this.readAll();
+		if (this.loading && !this.failed) return this.loading;
+		this.loading = this.readAll();
 		return this.loading;
 	}
 
@@ -59,11 +72,20 @@ export class CardIndex {
 	}
 
 	private async readAll() {
+		this.settled = false;
+		this.failed = false;
 		this.notes.clear();
 		this.all = null;
-		const files = this.vault.getMarkdownFiles();
-		const failed = (await mapPool(files, READ_CONCURRENCY, (f) => this.read(f))).filter((ok) => !ok).length;
-		if (failed > 0) this.onWarn?.({ kind: "some", count: failed });
+		try {
+			const files = this.vault.getMarkdownFiles();
+			const failed = (await mapPool(files, READ_CONCURRENCY, (f) => this.read(f))).filter((ok) => !ok).length;
+			if (failed > 0) this.onWarn?.({ kind: "some", count: failed });
+			this.settled = true;
+		} catch (error) {
+			this.failed = true;
+			this.settled = true;
+			throw error;
+		}
 	}
 
 	/** Re-reads one note if it changed since the cached read. */

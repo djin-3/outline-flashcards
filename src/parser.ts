@@ -39,15 +39,15 @@ export type Syntax = {
 	separator: string;
 	stop: string;
 	exclude: string;
-	/** When true, a same-line answer also lists its direct child items. */
-	inlineChildren: boolean;
+	/** When true, a same-line answer is shown alone, without its direct child items. */
+	hideChildrenUnderInlineAnswer: boolean;
 };
 
 export const DEFAULT_MARKER = ";;";
 export const DEFAULT_SEPARATOR = ";;;";
 export const DEFAULT_STOP = "__";
 export const DEFAULT_EXCLUDE = ":";
-export const DEFAULT_SYNTAX: Syntax = { marker: DEFAULT_MARKER, separator: DEFAULT_SEPARATOR, stop: DEFAULT_STOP, exclude: DEFAULT_EXCLUDE, inlineChildren: false };
+export const DEFAULT_SYNTAX: Syntax = { marker: DEFAULT_MARKER, separator: DEFAULT_SEPARATOR, stop: DEFAULT_STOP, exclude: DEFAULT_EXCLUDE, hideChildrenUnderInlineAnswer: false };
 
 /** Where a line sits: frontmatter, starting inside an open `%%` comment, or ordinary text. */
 type Zone = "front" | "comment" | "body";
@@ -427,7 +427,7 @@ function findCards(lines: Line[], syntax: Syntax): Found[] {
 			if (body.length === 0) return [];
 			answer = renderSubtree(firstLevel(body), syntax.marker);
 			if (answer === "") return [];
-		} else if (syntax.inlineChildren) {
+		} else if (!syntax.hideChildrenUnderInlineAnswer) {
 			const body = withoutExcluded(subtree(lines, f.line, f.indent), syntax.exclude);
 			const children = renderSubtree(firstLevel(body), syntax.marker, true);
 			if (children !== "") answer = `${answer}\n${children}`;
@@ -440,12 +440,13 @@ function findCards(lines: Line[], syntax: Syntax): Found[] {
 /**
  * Parses the cards of one note (see the top of this file for both kinds).
  * Outline cards:
- * - `- Q ;; A` → answer A. When `inlineChildren` is on, the direct child items
- *   are listed under A (one level only). A child that is itself a card shows
- *   only its question, not the marker or a same-line answer.
+ * - `- Q ;; A` → answer A, plus the direct child items listed under A (one
+ *   level only). A child that is itself a card shows only its question, not
+ *   the marker or a same-line answer. When `hideChildrenUnderInlineAnswer` is
+ *   on, the answer is A alone.
  * - `- Q ;;` → answer is the item's direct children only (markers and block ids
  *   stripped); deeper items show up as the answer of their own card. This does
- *   not change when `inlineChildren` is on.
+ *   not change when `hideChildrenUnderInlineAnswer` is on.
  * - A direct child whose text starts with `exclude` (optional space after it)
  *   is omitted from that answer, together with its descendants. The item can
  *   still be its own card if it has the card marker; the prefix is not part of
