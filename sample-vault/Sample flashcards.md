@@ -10,7 +10,7 @@ One-line cards, with the answer on the right:
 - What is the capital of Japan? ;; Tokyo ^tokyo1
 - Primary colors of light ;; red, green, blue
 
-If nothing follows the marker, the child items are the answer:
+If nothing follows the marker, the nested items underneath are the answer:
 
 - What plants need for photosynthesis ;;
 	- Light
