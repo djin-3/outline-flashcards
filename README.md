@@ -4,7 +4,7 @@ English | [日本語](README.ja.md)
 
 Turn nested bullet lists in Obsidian into spaced-repetition flashcards scheduled with FSRS.
 
-Write a question, a marker (`;;` by default, configurable in settings), and the answer. If you leave the right side of the marker blank, the nested bullet items underneath become the answer.
+Write a question, a marker (`;;` by default, configurable in settings), and the answer. Even when you write an answer on the same line, the first level of nested items underneath is shown below it by default (you can turn this off in settings). If you leave the right side of the marker blank, the nested items underneath become the answer.
 
 ```markdown
 - What is the capital of Japan? ;; Tokyo
@@ -28,7 +28,7 @@ The following are ignored and not turned into cards:
 - A marker inside a word (for example, `foo;;bar`)
 - A longer run of the same character (for example, `;;;` when the marker is `;;`)
 - Markers inside inline code or code blocks
-- Lines with neither an answer nor child items
+- Lines with neither an answer nor nested items
 - Anything inside an Obsidian comment (`%%comment%%`)
 
 ### Card IDs
@@ -52,7 +52,7 @@ Everything above the separator is the question, and everything between the separ
 
 ### Excluding lines from an answer
 
-Start a child item with the answer exclusion marker (`:` by default) to leave that item and everything nested under it out of the parent card's answer. If that excluded item is itself a card, it still works as its own card.
+Start a nested item with the answer exclusion marker (`:` by default) to leave that item and everything nested under it out of the parent card's answer. If that excluded item is itself a card, it still works as its own card.
 
 ## Settings
 
@@ -65,7 +65,7 @@ Start a child item with the answer exclusion marker (`:` by default) to leave th
 - **Excluded tags**: Skip notes with these tags or nested subtags during **Review all notes**. For example, `private` matches `private/diary` as well, but not `privatefoo`. Existing review records are kept, and **Review cards in this note** is unaffected.
 - **Advanced settings**:
   - **Separator line** and **Stop line** for multi-line cards, and the **Answer exclusion marker**.
-  - **Don't show child items when the answer is on the same line** (off by default): When off, a card like `Q;;A` also shows the first level of child bullets below `A` (if a child is itself a card, only its question is shown). Turn this on to show only `A`.
+  - **Don't show child items when the answer is on the same line** (off by default): When off, a card like `Q;;A` also shows the first level of nested items below `A` (if a nested item is itself a card, only its question is shown). Turn this on to show only `A`.
   - **FSRS weights** and automatic optimization (details below).
 
 ## FSRS and automatic optimization
