@@ -73,7 +73,7 @@ export class DeckModal extends Modal {
 		status.createDiv({ cls: "outline-flashcards-deck-loading", text: this.m.deckLoading });
 		if (!progress) return;
 		const track = status.createDiv({
-			cls: "outline-flashcards-progress",
+			cls: "outline-flashcards-deck-progress",
 			attr: {
 				role: "progressbar",
 				"aria-valuemin": "0",
@@ -82,7 +82,7 @@ export class DeckModal extends Modal {
 				"aria-label": this.m.deckLoading,
 			},
 		});
-		const bar = track.createDiv({ cls: "outline-flashcards-progress-bar" });
+		const bar = track.createDiv({ cls: "outline-flashcards-deck-progress-bar" });
 		const percent = progress.total > 0 ? Math.min(100, (100 * progress.read) / progress.total) : 0;
 		bar.style.width = `${percent}%`;
 	}

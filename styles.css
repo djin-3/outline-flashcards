@@ -193,13 +193,14 @@
 }
 .outline-flashcards-deck-status.is-error { color: var(--text-error, var(--text-muted)); }
 .outline-flashcards-deck-loading { margin-bottom: 1em; }
-.outline-flashcards-progress {
+/* Not .outline-flashcards-progress: that is the review header's "3/20". */
+.outline-flashcards-deck-progress {
 	height: 0.5em;
 	border-radius: var(--radius-s, 4px);
 	background: var(--background-modifier-border);
 	overflow: hidden;
 }
-.outline-flashcards-progress-bar {
+.outline-flashcards-deck-progress-bar {
 	height: 100%;
 	width: 0;
 	border-radius: inherit;
