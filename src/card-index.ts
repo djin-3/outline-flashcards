@@ -18,6 +18,9 @@ export type IndexVault = {
 
 type Entry = { mtime: number; cards: Card[] };
 
+/** How far a full read has got, in notes. */
+export type IndexProgress = { read: number; total: number };
+
 async function mapPool<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
 	const out = new Array<R>(items.length);
 	let next = 0;
@@ -41,6 +44,8 @@ export class CardIndex {
 	private loading: Promise<void> | null = null;
 	private settled = false;
 	private failed = false;
+	private lastProgress: IndexProgress | null = null;
+	private readonly progressListeners = new Set<(p: IndexProgress) => void>();
 
 	constructor(
 		private readonly vault: IndexVault,
@@ -56,6 +61,20 @@ export class CardIndex {
 	/** True while a full read started by `ready` or `reload` is in flight. */
 	isLoading(): boolean {
 		return this.loading !== null && !this.settled;
+	}
+
+	/** Calls `listener` on each note read during a full read, at once with the last value if one is running. Returns the unsubscribe. */
+	onProgress(listener: (p: IndexProgress) => void): () => void {
+		this.progressListeners.add(listener);
+		if (this.lastProgress) listener(this.lastProgress);
+		return () => {
+			this.progressListeners.delete(listener);
+		};
+	}
+
+	private emitProgress(p: IndexProgress) {
+		this.lastProgress = p;
+		for (const listener of this.progressListeners) listener(p);
 	}
 
 	/** Reads every note once. Later calls reuse the result until `reload`. A failed read can be retried. */
@@ -76,9 +95,19 @@ export class CardIndex {
 		this.failed = false;
 		this.notes.clear();
 		this.all = null;
+		this.lastProgress = null;
 		try {
 			const files = this.vault.getMarkdownFiles();
-			const failed = (await mapPool(files, READ_CONCURRENCY, (f) => this.read(f))).filter((ok) => !ok).length;
+			let read = 0;
+			const total = files.length;
+			this.emitProgress({ read, total });
+			const results = await mapPool(files, READ_CONCURRENCY, async (f) => {
+				const ok = await this.read(f);
+				read += 1;
+				this.emitProgress({ read, total });
+				return ok;
+			});
+			const failed = results.filter((ok) => !ok).length;
 			if (failed > 0) this.onWarn?.({ kind: "some", count: failed });
 			this.settled = true;
 		} catch (error) {

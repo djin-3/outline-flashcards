@@ -15,25 +15,25 @@ import {
 	moment,
 	normalizePath,
 } from "obsidian";
-import { CardIndex } from "./card-index";
+import { CardIndex, type IndexProgress } from "./card-index";
 import { DEFAULT_SETTINGS, PluginData, isValidMarker, parseData, syntaxOf } from "./data";
 import { parseFolderList, parseTagList, passesFilter } from "./filter";
 import { type AppendResult, type BlockId, type Card, appendBlockId, blockIdsIn, isBlockId } from "./parser";
 import { migrateLegacy, moveLegacyKeys, stateOf, unusedKeys, withReview } from "./records";
 import { DeckModal, type DeckChoice } from "./deck-modal";
 import { type DeckRow, deckRows } from "./decks";
-import { LOADING_NOTICE_MS, afterIfSlow, errorTextOf, revealDeckWhenReady } from "./loading";
+import { LOADING_NOTICE_MS, afterIfSlow, errorTextOf, revealDeckWhenReady, throttle } from "./loading";
 import { flash, flashField } from "./flash";
 import { type Messages, type WhyKey, languageOf, messagesFor } from "./i18n";
 import { FIRST_MIN_ENTRIES, autoDue, describeJudgement } from "./auto-optimize";
 import { type AutoRecord, FSRS_MODEL, applyParams, describeAuto, describeParams, swapParams, withAuto } from "./fsrs-params";
-import { ERROR_LOG_FILE, trimDue, trimErrorLog, trimReviewLog } from "./log-trim";
+import { ERROR_LOG_FILE, mergeTrim, trimDue, trimErrorLog, trimReviewLog } from "./log-trim";
 import { readEmbeddedWasm } from "./embedded-wasm";
 import { OptimizerError, autoOptimize } from "./optimizer";
 import { ReviewModal } from "./review-modal";
 import { type ReviewCheckpoint, type ReviewScope, type ReviewSession, keysOf, refreshQueue } from "./session";
 import { REVIEW_LOG_FILE, countEntries, logEntry, logLine, parseReviewLog, withoutLastLine } from "./review-log";
-import { recoverFile, replaceFile } from "./safe-write";
+import { SerialLock, recoverFile, replaceFile } from "./safe-write";
 import { GRADES, type Grade, buildQueue, dayKey, review, sessionCards } from "./schedule";
 import { scheduleIdle } from "./startup";
 
@@ -230,13 +230,22 @@ export default class OutlineFlashcards extends Plugin {
 			return;
 		}
 		const modal = open("loading");
-		await revealDeckWhenReady({
-			load: () => this.index.ready(),
-			stillOpen: () => modal.isOpen(),
-			showRows: () => modal.setRows(this.deckChoices()),
-			showError: (message) => modal.showError(message),
-			errorText: (error) => this.m.deckLoadError(errorTextOf(error)),
-		});
+		const progress = throttle((p: IndexProgress) => {
+			if (!modal.wasDismissed()) modal.setProgress(p);
+		}, 80);
+		const unsubscribe = this.index.onProgress(progress.update);
+		try {
+			await revealDeckWhenReady({
+				load: () => this.index.ready(),
+				stillOpen: () => !modal.wasDismissed(),
+				showRows: () => modal.setRows(this.deckChoices()),
+				showError: (message) => modal.showError(message),
+				errorText: (error) => this.m.deckLoadError(errorTextOf(error)),
+			});
+		} finally {
+			progress.flush();
+			unsubscribe();
+		}
 		void this.refreshBadge();
 	}
 
@@ -415,7 +424,8 @@ export default class OutlineFlashcards extends Plugin {
 		this.data.states = withReview(this.data.states, rated, rated.blockId, review(prev, grade, now, this.data.fsrs.current?.weights));
 		await this.save();
 		const line = logLine(logEntry({ key: rated.key, at: now, grade, before: prev?.state ?? 0 }));
-		await this.appendLog(line);
+		// Not awaited: the next card need not wait for the log. The lock keeps an undo's removal after this append.
+		void this.appendLog(line);
 		return { card: rated, logLine: line };
 	}
 
@@ -511,16 +521,15 @@ export default class OutlineFlashcards extends Plugin {
 		}
 	}
 
-	/** Serializes every write to the two log files, so a trim never overlaps an append. Never rejects. */
-	private logLock: Promise<void> = Promise.resolve();
+	/** Serializes every read-modify-write of the two log files, so a trim never overlaps an append. */
+	private readonly logLock = new SerialLock();
 
 	private inLogLock<T>(work: () => Promise<T>): Promise<T> {
-		const run = this.logLock.then(work);
-		this.logLock = run.then(
-			() => undefined,
-			() => undefined,
-		);
-		return run;
+		return this.logLock.run(work);
+	}
+
+	private reviewInProgress(): boolean {
+		return this.activeReview !== null || this.paused !== null;
 	}
 
 	private maintenanceTimer: number | null = null;
@@ -542,10 +551,11 @@ export default class OutlineFlashcards extends Plugin {
 	 * and never two at once. Nothing here shows a window or a failure notice.
 	 */
 	private async runMaintenance() {
-		if (this.maintaining || this.startCancelled || this.activeReview || this.paused) return;
+		if (this.maintaining || this.startCancelled || this.reviewInProgress()) return;
 		this.maintaining = true;
 		try {
 			await this.trimLogsIfDue();
+			if (this.startCancelled || this.reviewInProgress()) return;
 			await this.autoOptimizeIfDue();
 		} finally {
 			this.maintaining = false;
@@ -571,12 +581,25 @@ export default class OutlineFlashcards extends Plugin {
 			{ file: ERROR_LOG_FILE, next: trimErrorLog },
 		];
 		for (const job of jobs) {
+			// A review started: stop here; the closing window asks for upkeep again.
+			if (this.reviewInProgress() || this.startCancelled) return;
 			const path = normalizePath(`${this.pluginDir()}/${job.file}`);
 			try {
+				// Read under the lock, trim outside it (a big log takes a while), write under it again.
+				let read: string | undefined;
+				await this.inLogLock(async () => {
+					if (await adapter.exists(path)) read = await adapter.read(path);
+				});
+				if (read === undefined) continue;
+				const trimmed = job.next(read);
+				if (trimmed === null) continue;
+				if (this.reviewInProgress() || this.startCancelled) return;
+				const before = read;
 				await this.inLogLock(async () => {
 					if (!(await adapter.exists(path))) return;
-					const next = job.next(await adapter.read(path));
-					if (next !== null) await replaceFile(adapter, path, next);
+					const now = await adapter.read(path);
+					const next = mergeTrim(before, now, trimmed, job.next);
+					if (next !== null && next !== now) await replaceFile(adapter, path, next);
 				});
 			} catch (error) {
 				console.error(`Outline Flashcards: could not trim ${job.file}`, error);
@@ -604,6 +627,7 @@ export default class OutlineFlashcards extends Plugin {
 			}
 			entries = countEntries(logText);
 			if (!autoDue({ enabled: this.data.settings.autoOptimize, now: Date.now(), entries, last: this.data.fsrs.auto })) return;
+			if (this.reviewInProgress() || this.startCancelled) return;
 			const result = await autoOptimize({
 				logText,
 				readWasm: readEmbeddedWasm,
@@ -614,8 +638,8 @@ export default class OutlineFlashcards extends Plugin {
 				// Let the screen paint between the heavy steps, so a phone does not look frozen.
 				yieldToUi: () => new Promise<void>((resolve) => window.setTimeout(resolve, 30)),
 			});
-			// The user stepped the weights back by hand while this ran: leave their choice alone.
-			if (this.data.fsrs.current !== startedWith) return;
+			// A review started, or the user stepped the weights back by hand while this ran: leave it for later.
+			if (this.reviewInProgress() || this.startCancelled || this.data.fsrs.current !== startedWith) return;
 			const now = Date.now();
 			if (result.kind === "judged" && result.judgement.adopt && result.weights !== null) {
 				const j = result.judgement;

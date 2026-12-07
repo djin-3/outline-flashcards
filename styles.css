@@ -187,10 +187,25 @@
 .outline-flashcards-deck-status {
 	color: var(--text-muted);
 	text-align: center;
-	padding: 2em 0;
+	padding: 2em 1.5em;
 	margin: auto;
+	max-width: 22em;
 }
 .outline-flashcards-deck-status.is-error { color: var(--text-error, var(--text-muted)); }
+.outline-flashcards-deck-loading { margin-bottom: 1em; }
+.outline-flashcards-progress {
+	height: 0.5em;
+	border-radius: var(--radius-s, 4px);
+	background: var(--background-modifier-border);
+	overflow: hidden;
+}
+.outline-flashcards-progress-bar {
+	height: 100%;
+	width: 0;
+	border-radius: inherit;
+	background: var(--interactive-accent);
+	transition: width 80ms linear;
+}
 
 /* Shown while a review is paused for editing in the note.
    Desktop: bottom right. Phone: a slim translucent strip pinned to the top,

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { afterIfSlow, errorTextOf, revealDeckWhenReady } from "../src/loading";
+import { afterIfSlow, errorTextOf, revealDeckWhenReady, throttle } from "../src/loading";
 
 afterEach(() => {
 	vi.useRealTimers();
@@ -122,5 +122,37 @@ describe("revealDeckWhenReady", () => {
 		});
 		expect(result).toBe("closed");
 		expect(events).toEqual([]);
+	});
+});
+
+describe("throttle", () => {
+	it("passes the first value at once, then the latest once per interval", async () => {
+		vi.useFakeTimers();
+		const seen: number[] = [];
+		const t = throttle((v: number) => seen.push(v), 80);
+		t.update(1);
+		t.update(2);
+		t.update(3);
+		expect(seen).toEqual([1]);
+		await vi.advanceTimersByTimeAsync(80);
+		expect(seen).toEqual([1, 3]);
+	});
+
+	it("flush delivers the latest value now and cancels the pending one", async () => {
+		vi.useFakeTimers();
+		const seen: number[] = [];
+		const t = throttle((v: number) => seen.push(v), 80);
+		t.update(1);
+		t.update(2);
+		t.flush();
+		expect(seen).toEqual([1, 2]);
+		await vi.advanceTimersByTimeAsync(80);
+		expect(seen).toEqual([1, 2]);
+	});
+
+	it("flush before any update does nothing", () => {
+		const seen: number[] = [];
+		throttle((v: number) => seen.push(v), 80).flush();
+		expect(seen).toEqual([]);
 	});
 });

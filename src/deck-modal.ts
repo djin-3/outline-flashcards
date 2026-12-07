@@ -1,13 +1,14 @@
 // "Review all notes" first step: choose All or one tag. Tapping a row starts it.
 // Nested tags start collapsed; the chevron opens them without starting a review.
 import { App, Modal, Platform, setIcon } from "obsidian";
+import type { IndexProgress } from "./card-index";
 import { type DeckRow, parentTags, visibleDeckRows } from "./decks";
 import type { Messages } from "./i18n";
 
 export type DeckChoice = { row: DeckRow; due: number };
 
 type DeckView =
-	| { kind: "loading" }
+	| { kind: "loading"; progress?: IndexProgress }
 	| { kind: "rows"; rows: readonly DeckChoice[] }
 	| { kind: "error"; message: string };
 
@@ -15,7 +16,7 @@ export class DeckModal extends Modal {
 	private expanded: Set<string>;
 	private listEl: HTMLElement | null = null;
 	private view: DeckView;
-	private opened = false;
+	private phase: "new" | "open" | "closed" = "new";
 
 	constructor(
 		app: App,
@@ -30,22 +31,29 @@ export class DeckModal extends Modal {
 		this.view = rows === "loading" ? { kind: "loading" } : { kind: "rows", rows };
 	}
 
-	isOpen(): boolean {
-		return this.opened;
+	/** True once the user has closed it. Before onOpen it is not dismissed yet. */
+	wasDismissed(): boolean {
+		return this.phase === "closed";
 	}
 
 	setRows(rows: readonly DeckChoice[]) {
 		this.view = { kind: "rows", rows };
-		if (this.opened) this.render();
+		if (this.phase === "open") this.render();
+	}
+
+	setProgress(progress: IndexProgress) {
+		if (this.phase === "closed" || this.view.kind !== "loading") return;
+		this.view = { kind: "loading", progress };
+		if (this.phase === "open") this.render();
 	}
 
 	showError(message: string) {
 		this.view = { kind: "error", message };
-		if (this.opened) this.render();
+		if (this.phase === "open") this.render();
 	}
 
 	onOpen() {
-		this.opened = true;
+		this.phase = "open";
 		this.modalEl.addClass("outline-flashcards-deck-modal");
 		this.containerEl.addClass("outline-flashcards-deck-overlay");
 		if (Platform.isPhone) this.containerEl.addClass("outline-flashcards-phone");
@@ -54,9 +62,29 @@ export class DeckModal extends Modal {
 	}
 
 	onClose() {
-		this.opened = false;
+		this.phase = "closed";
 		this.listEl = null;
 		this.contentEl.empty();
+	}
+
+	private renderLoading(progress: IndexProgress | undefined) {
+		this.listEl = null;
+		const status = this.contentEl.createDiv({ cls: "outline-flashcards-deck-status" });
+		status.createDiv({ cls: "outline-flashcards-deck-loading", text: this.m.deckLoading });
+		if (!progress) return;
+		const track = status.createDiv({
+			cls: "outline-flashcards-progress",
+			attr: {
+				role: "progressbar",
+				"aria-valuemin": "0",
+				"aria-valuemax": String(progress.total),
+				"aria-valuenow": String(progress.read),
+				"aria-label": this.m.deckLoading,
+			},
+		});
+		const bar = track.createDiv({ cls: "outline-flashcards-progress-bar" });
+		const percent = progress.total > 0 ? Math.min(100, (100 * progress.read) / progress.total) : 0;
+		bar.style.width = `${percent}%`;
 	}
 
 	private persist() {
@@ -67,8 +95,7 @@ export class DeckModal extends Modal {
 		const scroll = this.listEl?.scrollTop ?? 0;
 		this.contentEl.empty();
 		if (this.view.kind === "loading") {
-			this.listEl = null;
-			this.contentEl.createDiv({ cls: "outline-flashcards-deck-status", text: this.m.deckLoading });
+			this.renderLoading(this.view.progress);
 			return;
 		}
 		if (this.view.kind === "error") {

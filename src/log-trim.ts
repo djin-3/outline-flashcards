@@ -90,3 +90,14 @@ export const TRIM_EVERY_MS = 7 * DAY;
 export function trimDue(now: number, trimmedAt: number): boolean {
 	return trimmedAt <= 0 || trimmedAt > now || now - trimmedAt >= TRIM_EVERY_MS;
 }
+
+/**
+ * What to write after a trim computed from `readText`, given the file as it is
+ * now. Lines appended since are kept after the trimmed text; any other change
+ * means the trim is computed again from the current text.
+ */
+export function mergeTrim(readText: string, nowText: string, trimmed: string, retrim: (text: string) => string | null): string | null {
+	if (nowText === readText) return trimmed;
+	if (nowText.startsWith(readText)) return trimmed + nowText.slice(readText.length);
+	return retrim(nowText);
+}

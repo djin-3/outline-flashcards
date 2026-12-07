@@ -106,6 +106,7 @@ export class ReviewModal extends Modal {
 		const card = s.queue[0];
 		if (this.busy || this.phase !== "answer" || !card) return;
 		this.busy = true;
+		let failed = false;
 		try {
 			const before = captureCheckpoint(s, this.plugin.data, "");
 			const recorded = await this.plugin.recordReview(card, grade);
@@ -115,23 +116,35 @@ export class ReviewModal extends Modal {
 			} else {
 				s.queue.shift();
 			}
+		} catch (error) {
+			// Stay on this card so the rating can be given again.
+			failed = true;
+			console.error("Outline Flashcards: failed to save a rating", error);
+			new Notice(this.plugin.m.saveFailed);
 		} finally {
 			this.busy = false;
 		}
-		this.setPhase(s.queue.length > 0 ? "question" : "done");
+		if (failed) this.render();
+		else this.setPhase(s.queue.length > 0 ? "question" : "done");
 	}
 
 	/** Undoes the last saved rating and shows that card again, ready to re-grade. */
 	private async undo() {
 		if (this.busy || this.session.undo.length === 0) return;
 		this.busy = true;
+		let failed = false;
 		try {
 			const cp = revertGrade(this.session, this.plugin.data);
 			if (cp) await this.plugin.revertReview(cp);
+		} catch (error) {
+			failed = true;
+			console.error("Outline Flashcards: failed to undo a rating", error);
+			new Notice(this.plugin.m.saveFailed);
 		} finally {
 			this.busy = false;
 		}
-		this.setPhase(this.session.queue.length > 0 ? "answer" : "done");
+		if (failed) this.render();
+		else this.setPhase(this.session.queue.length > 0 ? "answer" : "done");
 	}
 
 	/** Pauses the session and opens the card's line in the note. */

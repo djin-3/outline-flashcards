@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type FileAdapter, recoverFile, replaceFile } from "../src/safe-write";
+import { type FileAdapter, SerialLock, recoverFile, replaceFile } from "../src/safe-write";
 
 /** In-memory files. `crashAfter` stops the process (throws) once that many mutations have happened. */
 function fakeFiles(initial: Record<string, string>, opts: { crashAfter?: number; corruptWrite?: boolean } = {}) {
@@ -114,5 +114,31 @@ describe("recoverFile", () => {
 		const { files, adapter } = fakeFiles({ [PATH]: OLD });
 		await recoverFile(adapter, PATH);
 		expect([...files.entries()]).toEqual([[PATH, OLD]]);
+	});
+});
+
+describe("SerialLock", () => {
+	it("runs jobs one after another, in the order given", async () => {
+		const lock = new SerialLock();
+		const order: string[] = [];
+		const slow = lock.run(async () => {
+			await new Promise((r) => setTimeout(r, 10));
+			order.push("first");
+		});
+		const fast = lock.run(async () => {
+			order.push("second");
+		});
+		await Promise.all([slow, fast]);
+		expect(order).toEqual(["first", "second"]);
+	});
+
+	it("a failed job rejects its own caller and does not stop the next", async () => {
+		const lock = new SerialLock();
+		const failed = lock.run(async () => {
+			throw new Error("boom");
+		});
+		const next = lock.run(async () => "ok");
+		await expect(failed).rejects.toThrow("boom");
+		await expect(next).resolves.toBe("ok");
 	});
 });

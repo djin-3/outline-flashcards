@@ -4,6 +4,39 @@
 export const LOADING_NOTICE_MS = 300;
 
 /**
+ * Calls `fn` at once on the first update, then at most once per `ms` with the
+ * latest value. `flush` delivers the latest value now.
+ */
+export function throttle<T>(fn: (value: T) => void, ms: number): { update: (value: T) => void; flush: () => void } {
+	let latest: T;
+	let has = false;
+	let timer: ReturnType<typeof setTimeout> | null = null;
+	let started = false;
+	return {
+		update(value) {
+			latest = value;
+			has = true;
+			if (!started) {
+				started = true;
+				fn(value);
+				return;
+			}
+			timer ??= setTimeout(() => {
+				timer = null;
+				fn(latest);
+			}, ms);
+		},
+		flush() {
+			if (timer != null) {
+				clearTimeout(timer);
+				timer = null;
+			}
+			if (has) fn(latest);
+		},
+	};
+}
+
+/**
  * Runs `work`. If it is still pending after `ms`, calls `onSlow`, whose return
  * value is run when `work` settles (success or failure).
  */

@@ -51,3 +51,17 @@ export async function replaceFile(a: FileAdapter, path: string, content: string)
 	// The new file is in place; a backup that cannot be removed now is cleaned up by the next recoverFile.
 	if (had) await a.remove(bakOf(path)).catch(() => undefined);
 }
+
+/** Runs jobs one after another. A failed job rejects its own caller only. */
+export class SerialLock {
+	private tail: Promise<void> = Promise.resolve();
+
+	run<T>(work: () => Promise<T>): Promise<T> {
+		const result = this.tail.then(work);
+		this.tail = result.then(
+			() => undefined,
+			() => undefined,
+		);
+		return result;
+	}
+}

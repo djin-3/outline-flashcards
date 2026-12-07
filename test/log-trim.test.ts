@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ERROR_KEEP_LINES, ERROR_MAX_LINES, REVIEW_KEEP_MS, REVIEW_MAX_LINES, TRIM_EVERY_MS, capReviewLog, trimDue, trimErrorLog, trimReviewLog } from "../src/log-trim";
+import { ERROR_KEEP_LINES, ERROR_MAX_LINES, REVIEW_KEEP_MS, REVIEW_MAX_LINES, TRIM_EVERY_MS, capReviewLog, mergeTrim, trimDue, trimErrorLog, trimReviewLog } from "../src/log-trim";
 import { type LogEntry, parseReviewLog } from "../src/review-log";
 
 const DAY = 86_400_000;
@@ -145,5 +145,21 @@ describe("capReviewLog: the size bound alone", () => {
 		const c = capReviewLog(entries, 6);
 		expect(c.keep.map((x) => x.k)).toEqual(["old", "old", "old", "new", "new", "new"]);
 		expect(c.droppedCards).toBe(1);
+	});
+});
+
+describe("mergeTrim: the log changed between the read and the write", () => {
+	const retrim = (text: string) => `retrimmed(${text})`;
+
+	it("unchanged: writes the trim as computed", () => {
+		expect(mergeTrim("a\nb\n", "a\nb\n", "b\n", retrim)).toBe("b\n");
+	});
+
+	it("lines appended since: keeps them after the trimmed text", () => {
+		expect(mergeTrim("a\nb\n", "a\nb\nc\n", "b\n", retrim)).toBe("b\nc\n");
+	});
+
+	it("anything else (an undo removed a line): trims the current text again", () => {
+		expect(mergeTrim("a\nb\n", "a\n", "b\n", retrim)).toBe("retrimmed(a\n)");
 	});
 });
