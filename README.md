@@ -95,7 +95,9 @@ Scheduling uses [FSRS-6](https://github.com/open-spaced-repetition/ts-fsrs). Wit
 
 ## Installation
 
-This plugin is not yet listed in Obsidian's Community Plugins directory. To install it manually, download these three files from the latest release and place them in `<your vault>/.obsidian/plugins/outline-flashcards/` (overwriting any existing files), then reload Obsidian and enable **Outline Flashcards** in Community Plugins:
+This plugin is not yet listed in Obsidian's Community Plugins directory. To install it manually, download `outline-flashcards.zip` from the latest release and unzip it into `<your vault>/.obsidian/plugins/` (overwriting any existing files; your settings and review history are kept), then reload Obsidian and enable **Outline Flashcards** in Community Plugins. The release's "Source code" archives are the repository, not the plugin.
+
+The zip holds an `outline-flashcards/` folder with these three files, which the release also lists one by one:
 
 - `main.js` (about 2.2 MB, including the FSRS optimizer and third-party license notices)
 - `manifest.json`

@@ -95,7 +95,9 @@ __
 
 ## インストール
 
-まだ Obsidian の公式コミュニティプラグイン一覧には登録されていません。手動で導入する場合は、最新リリースから次の 3 ファイルをダウンロードして、保管庫の `.obsidian/plugins/outline-flashcards/` に配置してください（すでにある場合は上書きします）。そのあと Obsidian を再読み込みし、コミュニティプラグインから **Outline Flashcards** を有効にします。
+まだ Obsidian の公式コミュニティプラグイン一覧には登録されていません。手動で導入する場合は、最新リリースの `outline-flashcards.zip` をダウンロードし、保管庫の `.obsidian/plugins/` に展開してください（すでにある場合は上書きします。設定と復習記録は残ります）。そのあと Obsidian を再読み込みし、コミュニティプラグインから **Outline Flashcards** を有効にします。リリースにある「Source code」はリポジトリ一式で、プラグインではありません。
+
+zip の中身は `outline-flashcards/` フォルダと次の 3 ファイルで、リリースには同じものが 1 つずつも置いてあります。
 
 - `main.js`（約 2.2 MB。最適化用の WebAssembly とライセンス表記を同梱）
 - `manifest.json`

@@ -1,5 +1,5 @@
 # On each push to main, publishes a release for manifest.json's version if it has none yet.
-# Notes come from release-notes/<version>.md when that file exists.
+# Notes are .github/release-install.md, then release-notes/<version>.md when that file exists.
 name: Release
 
 on:
@@ -35,11 +35,11 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Build and test
+      - name: Build, zip and test
         if: steps.version.outputs.new == 'true'
         run: |
           npm ci
-          npm run build
+          npm run release
           npm test
 
       - name: Publish
@@ -48,6 +48,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          notes="release-notes/$VERSION.md"
-          if [ -f "$notes" ]; then set -- --notes-file "$notes"; else set -- --generate-notes; fi
-          gh release create "$VERSION" main.js manifest.json styles.css --target "$GITHUB_SHA" --title "$VERSION" "$@"
+          # GitHub adds "Source code" archives to every release; the first lines point past them.
+          {
+            cat .github/release-install.md
+            if [ -f "release-notes/$VERSION.md" ]; then printf '\n---\n\n'; cat "release-notes/$VERSION.md"; fi
+          } > notes.md
+          # The three loose files are what Obsidian's updater fetches.
+          gh release create "$VERSION" release/outline-flashcards.zip main.js manifest.json styles.css --target "$GITHUB_SHA" --title "$VERSION" --notes-file notes.md
